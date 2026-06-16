@@ -1,0 +1,31 @@
+{
+  "timestamp": "2026-06-15T18:38:56.663222",
+  "sigrok_cli": "C:\\Program Files\\sigrok\\sigrok-cli\\sigrok-cli.EXE",
+  "driver": "kingst-la2016",
+  "conn": "1.20",
+  "channels": "CH2,CH6,CH7",
+  "threshold": 1.4,
+  "threshold_key": "voltage_threshold",
+  "trigger": "CH6=r",
+  "samplerate": "100 MHz",
+  "samples": 1000000,
+  "output": "G:\\agent_test_project\\daplinkv2_hw\\code\\RP2350\\capture\\swd_pio_start_ch2_ch6_ch7.sr",
+  "command": [
+    "C:\\Program Files\\sigrok\\sigrok-cli\\sigrok-cli.EXE",
+    "--driver",
+    "kingst-la2016:conn=1.20",
+    "--config",
+    "samplerate=100 MHz,voltage_threshold=1.4",
+    "--channels",
+    "CH2,CH6,CH7",
+    "--triggers",
+    "CH6=r",
+    "--samples",
+    "1000000",
+    "--output-file",
+    "G:\\agent_test_project\\daplinkv2_hw\\code\\RP2350\\capture\\swd_pio_start_ch2_ch6_ch7.sr"
+  ],
+  "returncode": 1,
+  "stdout": "",
+  "stderr": "sr: kingst-la2016: Manufacture date fails checksum test.\nInvalid value: '100 MHz,voltage_threshold=1.4' for option 'samplerate'\n"
+}

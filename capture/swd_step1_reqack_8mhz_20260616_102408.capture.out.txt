@@ -1,0 +1,1 @@
+Metadata: G:\agent_test_project\daplinkv2_hw\code\RP2350\capture\swd_step1_reqack_8mhz_20260616_102408.sr.json

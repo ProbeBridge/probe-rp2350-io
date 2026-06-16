@@ -1,0 +1,3 @@
+sr: kingst-la2016: Manufacture date fails checksum test.
+Invalid value: '250MHz,vth=1.65' for option 'samplerate'
+

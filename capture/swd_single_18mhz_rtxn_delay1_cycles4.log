@@ -1,0 +1,23 @@
+START: HID command 0x20 received swd_hz=18000000
+
+HB RP2350 STM32L452RE SWD SRAM benchmark
+SWDIO=IO28 SWCLK=IO22 NRST_PP=IO27 NRST_PULL=IO26 backend=pio clk_sys=150000000 Hz
+SWD connect=8000000 Hz benchmark=18000000 Hz
+reset-halt ok method=3 cpuid=0x410fc241 dhcsr=0x02030003 demcr=0x01000501 demcr_post=0x01000501 aircr=0x00000000 dfsr=0x00000008 rcc_csr_before=0x00000000 rcc_csr_after=0x0c000600
+MEM-AP ready dp_id=0x2ba01477 ap_idr=0x24770011 ctrl=0xf0000040 errors=0
+read DBGMCU       0xe0042000 ok=1 value=0x20016462 ack=0x01 data=0x20016462 parity=0/0
+read CPUID        0xe000ed00 ok=1 value=0x410fc241 ack=0x01 data=0x410fc241 parity=1/1
+read DHCSR        0xe000edf0 ok=1 value=0x00030003 ack=0x01 data=0x00030003 parity=0/0
+read FLASH_OPTR   0x40022020 ok=1 value=0xfffff8aa ack=0x01 data=0xfffff8aa parity=1/1
+read FLASH_SR     0x40022010 ok=1 value=0x00000000 ack=0x01 data=0x00000000 parity=0/0
+read SRAM         0x20001000 ok=1 value=0xa5a50000 ack=0x01 data=0xa5a50000 parity=0/0
+write SRAM        0x20001000 value=0x12345678 write_ok=1 ap_addr=0x0c ap_value=0x12345678 ap_ack=0x01 flush_ack=0x01 flush=0xa5a50000 read_ok=1 readback=0x12345678 ack=0x01
+write SRAM-halt   0x20001000 value=0x89abcdef write_ok=1 ap_addr=0x0c ap_value=0x89abcdef ap_ack=0x01 flush_ack=0x01 flush=0x12345678 read_ok=1 readback=0x89abcdef ack=0x01
+clock ok HSI16->PLL 80MHz rcc_cr=0x03000563 rcc_cfgr=0x0000000f flash_acr=0x00000704
+
+SRAM benchmark base=0x20001000
+18 MHz: ok=0 words=64 write=467 us 535.3 KiB/s read=37 us 6756.8 KiB/s verify_err=0 xfer_err=1 ack_ok=70 wait=2 fault=0 proto=0 parity=1 last_ack=0x01 last_data=0x00000e0c p=0/1
+
+Done. Send HID command 0x20 to repeat.
+
+READY: open CDC, then send HID command 0x20 to start SWD test

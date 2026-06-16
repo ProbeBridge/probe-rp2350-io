@@ -1,0 +1,43 @@
+sr=code\RP2350\capture\rp2350_swd_gpio_ref_ch6_ch7_20260615_153538.sr
+samples=2000398 samplerate=100.000MHz
+edges=32626 rising=16313 falling=16313 segments=16313
+gaps=count=16312 min=0.420us median=0.940us p95=1.330us max=5064.780us
+top_gaps_us=5064.780, 10.820, 8.680, 6.850, 5.310, 4.880, 4.660, 4.280, 4.280, 4.270, 3.970, 3.970
+gap_after_high=n:16311 min:10.0ns median:470.0ns max:8900.0ns
+gap_after_low=n:16311 min:30.0ns median:460.0ns max:2210.0ns
+classes=gpio-bit=16313
+
+segments:
+000 gpio-bit   t=  190.610us count=  1 period=   0.0ns freq=  0.000MHz prev=      n/a next= 5.065 ms bits=1 
+001 gpio-bit   t= 5255.390us count=  1 period=   0.0ns freq=  0.000MHz prev= 5.065 ms next= 2.850 us bits=0 
+002 gpio-bit   t= 5258.240us count=  1 period=   0.0ns freq=  0.000MHz prev= 2.850 us next= 950.0 ns bits=1 
+003 gpio-bit   t= 5259.190us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=1 
+004 gpio-bit   t= 5260.130us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=1 
+005 gpio-bit   t= 5261.080us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=0 
+006 gpio-bit   t= 5262.030us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=0 
+007 gpio-bit   t= 5262.970us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=0 
+008 gpio-bit   t= 5263.920us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=1 
+009 gpio-bit   t= 5264.870us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=0 
+010 gpio-bit   t= 5265.810us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=1 
+011 gpio-bit   t= 5266.760us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=0 
+012 gpio-bit   t= 5267.710us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=0 
+013 gpio-bit   t= 5268.660us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=0 
+014 gpio-bit   t= 5269.600us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=0 
+015 gpio-bit   t= 5270.550us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=0 
+016 gpio-bit   t= 5271.500us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=0 
+017 gpio-bit   t= 5272.440us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=0 
+018 gpio-bit   t= 5273.390us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=0 
+019 gpio-bit   t= 5274.340us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=1 
+020 gpio-bit   t= 5275.280us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=0 
+021 gpio-bit   t= 5276.230us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=1 
+022 gpio-bit   t= 5277.180us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=1 
+023 gpio-bit   t= 5278.120us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=1 
+024 gpio-bit   t= 5279.070us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=0 
+025 gpio-bit   t= 5280.020us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=1 
+026 gpio-bit   t= 5280.960us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=0 
+027 gpio-bit   t= 5281.910us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 950.0 ns bits=1 
+028 gpio-bit   t= 5282.860us count=  1 period=   0.0ns freq=  0.000MHz prev= 950.0 ns next= 940.0 ns bits=0 
+029 gpio-bit   t= 5283.800us count=  1 period=   0.0ns freq=  0.000MHz prev= 940.0 ns next= 950.0 ns bits=0 
+
+request_decode:
+none

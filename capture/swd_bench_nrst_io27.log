@@ -1,0 +1,19 @@
+
+READY: open CDC, then send HID command 0x20 to start SWD test
+START: HID command 0x20 received
+
+HB RP2350 STM32L452RE SWD SRAM benchmark
+SWDIO=IO28 SWCLK=IO22 NRST=IO27 clk_sys=150000000 Hz
+MEM-AP ready dp_id=0x2ba01477 ap_idr=0x24770011 ctrl=0xf0000040 errors=0
+read DBGMCU       0xe0042000 ok=1 value=0x20016462 ack=0x01 data=0x20016462 parity=0/0
+read CPUID        0xe000ed00 ok=1 value=0x410fc241 ack=0x01 data=0x410fc241 parity=1/1
+read DHCSR        0xe000edf0 ok=1 value=0x02010001 ack=0x01 data=0x02010001 parity=1/1
+read FLASH_OPTR   0x40022020 ok=1 value=0x00000000 ack=0x01 data=0x00000000 parity=0/0
+read FLASH_SR     0x40022010 ok=1 value=0x00000000 ack=0x01 data=0x00000000 parity=0/0
+read SRAM         0x20001000 ok=1 value=0x00000000 ack=0x01 data=0x00000000 parity=0/0
+write SRAM        0x20001000 value=0x12345678 write_ok=1 ap_addr=0x0c ap_value=0x12345678 ap_ack=0x01 flush_ack=0x01 flush=0x00000000 read_ok=1 readback=0x00000000 ack=0x01
+reset-halt failed method=2 cpuid=0x410fc241 dbgmcu_cr=0x00000007 dbgmcu_apb1_fz=0x00001800 dhcsr_before=0x02010001 dhcsr_debugen=0x02010001 dhcsr_after_reset=0x02010001 demcr=0x01000501 demcr_post=0x01000501 aircr=0xfa050000 dfsr=0x00000000 rcc_csr_before=0x00000000 rcc_csr_after=0x00000000
+
+Done. Send HID command 0x20 to repeat.
+
+READY: open CDC, then send HID command 0x20 to start SWD test

@@ -1,0 +1,163 @@
+.program swd_tx
+.side_set 1
+
+.wrap_target
+    pull block      side 1
+    out x, 32      side 1
+    pull block      side 1
+bitloop:
+    out pins, 1    side 0
+    nop           side 0
+    nop           side 1
+    jmp x-- bitloop side 1
+    irq 0          side 1
+.wrap
+
+.program swd_write_data
+.side_set 1
+
+.wrap_target
+    pull block      side 1
+    set pindirs, 0 side 1
+    nop            side 0
+    nop            side 0
+    nop            side 1
+    nop            side 1
+    set pindirs, 1 side 1
+    set x, 31      side 1
+bitloop:
+    out pins, 1    side 0
+    nop            side 0
+    nop            side 1
+    jmp x-- bitloop side 1
+    pull block      side 1
+    out pins, 1     side 0
+    nop             side 0
+    nop             side 1
+    irq 0           side 1
+.wrap
+
+.program swd_write_txn
+.side_set 1
+
+fail:
+    irq 1            side 1
+fail_loop:
+    jmp fail_loop    side 1
+.wrap_target
+    pull block       side 1
+    out y, 32        side 1
+    pull block       side 1
+    mov isr, osr     side 1
+wordloop:
+    mov osr, isr     side 1
+    set x, 7         side 1
+txloop:
+    out pins, 1      side 0
+    jmp x-- txloop   side 1
+    set pindirs, 0   side 1
+    nop              side 0
+    nop              side 1
+    nop              side 0 [1]
+    jmp pin ack_ok   side 0
+    nop              side 1
+    nop              side 0
+    jmp fail         side 1
+ack_ok:
+    set x, 1         side 1
+ack_drain:
+    nop              side 0
+    jmp x-- ack_drain side 1
+    nop              side 0
+    set pindirs, 1   side 1
+    pull block       side 1
+    set x, 31        side 1
+datloop:
+    out pins, 1      side 0
+    jmp x-- datloop  side 1
+    pull block       side 1
+    out pins, 1      side 0
+    jmp y-- wordloop side 1
+    set pins, 0      side 0
+    irq 0            side 1
+.wrap
+
+.program swd_rx
+.side_set 1
+
+.wrap_target
+    pull block      side 1
+    out x, 32      side 1
+bitloop:
+    nop           side 0
+    nop           side 0
+    nop           side 0
+    in pins, 1     side 0
+    jmp x-- bitloop side 1
+    push block     side 1
+    irq 1          side 1
+.wrap
+
+.program swd_req_ack
+.side_set 1
+
+.wrap_target
+    pull block      side 1
+    set x, 7        side 1
+txloop:
+    out pins, 1     side 0
+    nop            side 0
+    nop            side 1
+    jmp x-- txloop side 1
+    set pindirs, 0 side 1
+    set x, 3       side 1
+ackloop:
+    nop            side 0
+    nop            side 0
+    in pins, 1     side 0
+    jmp x-- ackloop side 1
+    push block      side 1
+    irq 2           side 1
+.wrap
+
+.program swd_read_txn
+.side_set 1
+
+.wrap_target
+    pull block      side 1
+    set x, 7        side 1
+txloop:
+    out pins, 1     side 0
+    nop             side 0
+    nop             side 1
+    jmp x-- txloop  side 1 [1]
+    set pindirs, 0  side 1
+    nop             side 0
+    nop             side 1 [1]
+    nop             side 0 [1]
+    jmp pin ack0_ok side 0
+    set x, 1        side 1
+    jmp extraloop   side 1
+ack0_ok:
+    nop             side 1 [1]
+    nop             side 0 [1]
+    jmp pin done    side 0
+    nop             side 1 [1]
+    nop             side 0 [1]
+    jmp pin done    side 0
+    nop             side 1
+    set x, 31       side 1
+datloop:
+    nop             side 0 [1]
+    in pins, 1      side 0
+    jmp x-- datloop side 1 [1]
+    push block      side 1
+    set x, 1        side 1
+extraloop:
+    nop             side 0 [1]
+    in pins, 1      side 0
+    jmp x-- extraloop side 1 [1]
+    push block      side 1
+done:
+    irq 0           side 1
+.wrap

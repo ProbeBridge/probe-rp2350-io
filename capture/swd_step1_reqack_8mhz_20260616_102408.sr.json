@@ -1,0 +1,31 @@
+{
+  "timestamp": "2026-06-16T10:24:08.535548",
+  "sigrok_cli": "C:\\Program Files\\sigrok\\sigrok-cli\\sigrok-cli.EXE",
+  "driver": "kingst-la2016:conn=1.20",
+  "conn": null,
+  "channels": "CH2,CH6,CH7",
+  "threshold": 1.65,
+  "threshold_key": "vth",
+  "trigger": "CH6=r",
+  "samplerate": "250MHz",
+  "samples": 2000000,
+  "output": "G:\\agent_test_project\\daplinkv2_hw\\code\\RP2350\\capture\\swd_step1_reqack_8mhz_20260616_102408.sr",
+  "command": [
+    "C:\\Program Files\\sigrok\\sigrok-cli\\sigrok-cli.EXE",
+    "--driver",
+    "kingst-la2016:conn=1.20",
+    "--config",
+    "samplerate=250MHz,vth=1.65",
+    "--channels",
+    "CH2,CH6,CH7",
+    "--triggers",
+    "CH6=r",
+    "--samples",
+    "2000000",
+    "--output-file",
+    "G:\\agent_test_project\\daplinkv2_hw\\code\\RP2350\\capture\\swd_step1_reqack_8mhz_20260616_102408.sr"
+  ],
+  "returncode": 1,
+  "stdout": "",
+  "stderr": "sr: kingst-la2016: Manufacture date fails checksum test.\nInvalid value: '250MHz,vth=1.65' for option 'samplerate'\n"
+}

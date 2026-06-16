@@ -1,0 +1,26 @@
+sr=code\RP2350\capture\rp2350_swd_ch6_ch7_afterboot_20260615_152158.sr
+samples=2000150 samplerate=100.000MHz
+edges=951 rising=476 falling=475 segments=328
+in_burst_period=median=250.0ns min=90.0ns max=290.0ns
+gaps=count=327 min=0.460us median=1.000us p95=2.890us max=5123.980us
+top_gaps_us=5123.980, 5083.780, 5076.570, 8.510, 5.890, 5.190, 4.130, 4.000, 4.000, 3.990, 3.210, 3.200
+spi_high=n:148 min:10.0ns median:120.0ns max:250.0ns
+spi_low=n:148 min:30.0ns median:130.0ns max:250.0ns
+gap_after_high=n:326 min:10.0ns median:500.0ns max:5123820.0ns
+gap_after_low=n:326 min:30.0ns median:250.0ns max:1990.0ns
+classes=gpio-bit=313, slow-burst=15
+
+segments:
+000 gpio-bit   t=  193.690us count=  1 period=   0.0ns freq=  0.000MHz prev=      n/a next= 4.000 us bits=0 
+001 gpio-bit   t=  197.690us count=  1 period=   0.0ns freq=  0.000MHz prev= 4.000 us next= 5.077 ms bits=1 
+002 gpio-bit   t= 5274.260us count=  1 period=   0.0ns freq=  0.000MHz prev= 5.077 ms next= 3.000 us bits=1 
+003 gpio-bit   t= 5277.260us count=  1 period=   0.0ns freq=  0.000MHz prev= 3.000 us next= 1.000 us bits=1 
+004 gpio-bit   t= 5278.260us count=  1 period=   0.0ns freq=  0.000MHz prev= 1.000 us next= 1.010 us bits=1 
+005 gpio-bit   t= 5279.270us count=  1 period=   0.0ns freq=  0.000MHz prev= 1.010 us next= 1.000 us bits=1 
+006 gpio-bit   t= 5280.270us count=  1 period=   0.0ns freq=  0.000MHz prev= 1.000 us next= 1.000 us bits=1 
+007 gpio-bit   t= 5281.270us count=  1 period=   0.0ns freq=  0.000MHz prev= 1.000 us next= 1.000 us bits=1 
+008 gpio-bit   t= 5282.270us count=  1 period=   0.0ns freq=  0.000MHz prev= 1.000 us next= 1.000 us bits=1 
+009 gpio-bit   t= 5283.270us count=  1 period=   0.0ns freq=  0.000MHz prev= 1.000 us next= 1.000 us bits=1 
+
+request_decode:
+none

@@ -1,0 +1,4 @@
+START: HID command 0x20 received
+
+HB RP2350 STM32L452RE SWD SRAM benchmark
+SWDIO=IO28 SWCLK=IO22 NRST_OD=IO27 NRST_PULL=IO26 backend=pio clk_sys=150000000 Hz

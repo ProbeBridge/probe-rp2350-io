@@ -1,0 +1,53 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define SWDIO_PIN 28u
+#define SWCLK_PIN 22u
+#define SWD_DEBUG_MARKER_PIN 16u
+#define NRST_PULL_PIN 26u
+#define NRST_PIN 27u
+
+enum {
+    SWD_ACK_OK = 1,
+    SWD_ACK_WAIT = 2,
+    SWD_ACK_FAULT = 4,
+};
+
+typedef struct {
+    uint32_t ack_ok;
+    uint32_t ack_wait;
+    uint32_t ack_fault;
+    uint32_t ack_protocol;
+    uint32_t parity_errors;
+} swd_stats_t;
+
+typedef struct {
+    uint8_t ack;
+    uint32_t data;
+    uint32_t parity;
+    uint32_t expected_parity;
+} swd_debug_t;
+
+typedef struct {
+    uint32_t transferred;
+    uint8_t ack;
+} swd_burst_result_t;
+
+void swd_host_init(uint32_t swclk_hz);
+void swd_host_set_clock(uint32_t swclk_hz);
+const char *swd_host_backend_name(void);
+void swd_target_reset_init(void);
+void swd_target_reset_assert(bool asserted);
+void swd_line_reset(void);
+void swd_jtag_to_swd(void);
+uint8_t swd_read_dp(uint8_t addr, uint32_t *data);
+uint8_t swd_write_dp(uint8_t addr, uint32_t data);
+uint8_t swd_read_ap_reg(uint8_t addr, uint32_t *data);
+uint8_t swd_write_ap_reg(uint8_t addr, uint32_t data);
+swd_burst_result_t swd_write_ap_reg_burst(uint8_t addr, const uint32_t *data, uint32_t count);
+uint8_t swd_read_idcode(uint32_t *idcode);
+void swd_stats_reset(void);
+swd_stats_t swd_stats_get(void);
+swd_debug_t swd_debug_get(void);

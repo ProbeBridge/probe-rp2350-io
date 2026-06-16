@@ -1,0 +1,312 @@
+#include <stdio.h>
+
+#include "hardware/clocks.h"
+#include "pico/stdlib.h"
+#include "stm32l452_target.h"
+#include "swd_host.h"
+#include "swd_memap.h"
+#include "usb_hid_boot.h"
+
+typedef struct {
+    uint32_t hz;
+    uint32_t words;
+} bench_point_t;
+
+typedef struct {
+    uint32_t benchmark_hz;
+    uint32_t connect_hz;
+} swd_run_request_t;
+
+#define HID_CMD_START_TEST 0x20u
+#define SWD_CONNECT_HZ (8000u * 1000u)
+#define DEFAULT_SINGLE_WORDS 64u
+
+static const bench_point_t bench_points[] = {
+    {1000u * 1000u, 64u},
+    {2000u * 1000u, 64u},
+    {4000u * 1000u, 64u},
+    {8000u * 1000u, 64u},
+    {10000u * 1000u, 64u},
+    {12000u * 1000u, 64u},
+    {14000u * 1000u, 64u},
+    {15000u * 1000u, 64u},
+    {16000u * 1000u, 64u},
+    {17000u * 1000u, 64u},
+    {18000u * 1000u, 64u},
+    {20000u * 1000u, 64u},
+    {22000u * 1000u, 64u},
+    {24000u * 1000u, 64u},
+    {30000u * 1000u, 64u},
+    {40000u * 1000u, 64u},
+    {50000u * 1000u, 64u},
+};
+
+static double kib_per_second(uint32_t bytes, uint32_t usec)
+{
+    if (!usec) {
+        return 0.0;
+    }
+    return ((double)bytes * 1000000.0) / ((double)usec * 1024.0);
+}
+
+static uint32_t read_le32(const uint8_t *data)
+{
+    return (uint32_t)data[0] |
+           ((uint32_t)data[1] << 8) |
+           ((uint32_t)data[2] << 16) |
+           ((uint32_t)data[3] << 24);
+}
+
+static void print_bench_result(stm32l452_sram_bench_t r)
+{
+    uint32_t bytes = r.words * 4u;
+
+    printf("%2lu MHz: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu\n",
+           (unsigned long)(r.swclk_hz / 1000000u),
+           r.ok ? 1u : 0u,
+           (unsigned long)r.words,
+           (unsigned long)r.write_us,
+           kib_per_second(bytes, r.write_us),
+           (unsigned long)r.read_us,
+           kib_per_second(bytes, r.read_us),
+           (unsigned long)r.verify_errors,
+           (unsigned long)r.transfer_errors,
+           (unsigned long)r.ack_ok,
+           (unsigned long)r.ack_wait,
+           (unsigned long)r.ack_fault,
+           (unsigned long)r.ack_protocol,
+           (unsigned long)r.parity_errors,
+           r.last_ack,
+           (unsigned long)r.last_data,
+           (unsigned long)r.last_parity,
+           (unsigned long)r.last_expected_parity);
+}
+
+static void print_mem_read(const char *name, uint32_t addr)
+{
+    uint32_t value = 0;
+    bool ok = swd_mem_read32(addr, &value);
+    swd_debug_t debug = swd_debug_get();
+
+    printf("read %-12s 0x%08lx ok=%u value=0x%08lx ack=0x%02x data=0x%08lx parity=%lu/%lu\n",
+           name,
+           (unsigned long)addr,
+           ok ? 1u : 0u,
+           (unsigned long)value,
+           debug.ack,
+           (unsigned long)debug.data,
+           (unsigned long)debug.parity,
+           (unsigned long)debug.expected_parity);
+}
+
+static void print_mem_write_read(const char *name, uint32_t addr, uint32_t value)
+{
+    uint32_t readback = 0;
+    bool write_ok = swd_mem_write32(addr, value);
+    swd_memap_debug_t write_debug = swd_memap_debug_get();
+    bool read_ok = swd_mem_read32(addr, &readback);
+    swd_debug_t debug = swd_debug_get();
+
+    printf("write %-11s 0x%08lx value=0x%08lx write_ok=%u ap_addr=0x%02x ap_value=0x%08lx ap_ack=0x%02x flush_ack=0x%02x flush=0x%08lx read_ok=%u readback=0x%08lx ack=0x%02x\n",
+           name,
+           (unsigned long)addr,
+           (unsigned long)value,
+           write_ok ? 1u : 0u,
+           write_debug.last_ap_addr,
+           (unsigned long)write_debug.last_ap_value,
+           write_debug.last_ap_ack,
+           write_debug.last_flush_ack,
+           (unsigned long)write_debug.last_flush_value,
+           read_ok ? 1u : 0u,
+           (unsigned long)readback,
+           debug.ack);
+}
+
+static swd_run_request_t wait_for_start_command(void)
+{
+    uint8_t report[64];
+
+    printf("\nREADY: open CDC, then send HID command 0x%02x to start SWD test\n", HID_CMD_START_TEST);
+    fflush(stdout);
+
+    while (true) {
+        uint16_t report_size = usb_hid_boot_take_app_report(report, sizeof(report));
+        uint8_t command = report_size ? report[0] : 0;
+        if (command == HID_CMD_START_TEST) {
+            uint32_t swd_hz = report_size >= 5 ? read_le32(&report[1]) : 0u;
+            uint32_t connect_hz = report_size >= 9 ? read_le32(&report[5]) : 0u;
+
+            if (!connect_hz) {
+                connect_hz = SWD_CONNECT_HZ;
+            }
+
+            printf("START: HID command 0x%02x received swd_hz=%lu connect_hz=%lu\n",
+                   command,
+                   (unsigned long)swd_hz,
+                   (unsigned long)connect_hz);
+            fflush(stdout);
+            return (swd_run_request_t){
+                .benchmark_hz = swd_hz,
+                .connect_hz = connect_hz,
+            };
+        }
+        if (command != 0) {
+            printf("ignored HID command 0x%02x\n", command);
+            fflush(stdout);
+        }
+        usb_hid_boot_task();
+        sleep_ms(10);
+    }
+}
+
+static void benchmark_marker_pulse(void)
+{
+    gpio_set_function(SWD_DEBUG_MARKER_PIN, GPIO_FUNC_SIO);
+    gpio_disable_pulls(SWD_DEBUG_MARKER_PIN);
+    gpio_set_dir(SWD_DEBUG_MARKER_PIN, GPIO_OUT);
+    gpio_put(SWD_DEBUG_MARKER_PIN, 0);
+    sleep_us(2);
+    gpio_put(SWD_DEBUG_MARKER_PIN, 1);
+    sleep_us(5);
+    gpio_put(SWD_DEBUG_MARKER_PIN, 0);
+}
+
+static void run_swd_benchmark(swd_run_request_t request)
+{
+    swd_memap_state_t memap = {0};
+    stm32l452_init_t target = {0};
+    const uint32_t sram_base = 0x20001000u;
+
+    printf("\nHB RP2350 STM32L452RE SWD SRAM benchmark\n");
+    printf("SWDIO=IO%u SWCLK=IO%u NRST_PP=IO%u NRST_PULL=IO%u backend=%s clk_sys=%lu Hz\n",
+           SWDIO_PIN,
+           SWCLK_PIN,
+           NRST_PIN,
+           NRST_PULL_PIN,
+           swd_host_backend_name(),
+           (unsigned long)clock_get_hz(clk_sys));
+    printf("SWD connect=%lu Hz benchmark=%lu Hz\n",
+           (unsigned long)request.connect_hz,
+           (unsigned long)request.benchmark_hz);
+
+    swd_host_init(request.connect_hz);
+
+    if (!stm32l452_reset_halt_core(&target)) {
+        swd_debug_t debug = swd_debug_get();
+        swd_stats_t stats = swd_stats_get();
+        printf("reset-halt failed method=%lu cpuid=0x%08lx dbgmcu_cr=0x%08lx dbgmcu_apb1_fz=0x%08lx dhcsr_before=0x%08lx dhcsr_debugen=0x%08lx dhcsr_after_reset=0x%08lx demcr=0x%08lx demcr_post=0x%08lx aircr=0x%08lx dfsr=0x%08lx rcc_csr_before=0x%08lx rcc_csr_after=0x%08lx\n",
+               (unsigned long)target.reset_method,
+               (unsigned long)target.cpuid,
+               (unsigned long)target.dbgmcu_cr,
+               (unsigned long)target.dbgmcu_apb1_fz,
+               (unsigned long)target.dhcsr_before,
+               (unsigned long)target.dhcsr_debugen,
+               (unsigned long)target.dhcsr_after_reset,
+               (unsigned long)target.demcr,
+               (unsigned long)target.demcr_after_reset,
+               (unsigned long)target.aircr,
+               (unsigned long)target.dfsr,
+               (unsigned long)target.rcc_csr_before_reset,
+               (unsigned long)target.rcc_csr_after_reset);
+        printf("last_swd ack=0x%02x data=0x%08lx parity=%lu/%lu\n",
+               debug.ack,
+               (unsigned long)debug.data,
+               (unsigned long)debug.parity,
+               (unsigned long)debug.expected_parity);
+        printf("swd_stats ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu\n",
+               (unsigned long)stats.ack_ok,
+               (unsigned long)stats.ack_wait,
+               (unsigned long)stats.ack_fault,
+               (unsigned long)stats.ack_protocol,
+               (unsigned long)stats.parity_errors);
+        goto done;
+    }
+    printf("reset-halt ok method=%lu cpuid=0x%08lx dhcsr=0x%08lx demcr=0x%08lx demcr_post=0x%08lx aircr=0x%08lx dfsr=0x%08lx rcc_csr_before=0x%08lx rcc_csr_after=0x%08lx\n",
+           (unsigned long)target.reset_method,
+           (unsigned long)target.cpuid,
+           (unsigned long)target.dhcsr_halt,
+           (unsigned long)target.demcr,
+           (unsigned long)target.demcr_after_reset,
+           (unsigned long)target.aircr,
+           (unsigned long)target.dfsr,
+           (unsigned long)target.rcc_csr_before_reset,
+           (unsigned long)target.rcc_csr_after_reset);
+
+    if (!swd_memap_init(&memap)) {
+        swd_debug_t debug = swd_debug_get();
+        printf("MEM-AP init failed dp_id=0x%08lx ap_idr=0x%08lx ctrl=0x%08lx errors=%lu\n",
+               (unsigned long)memap.dp_idcode,
+               (unsigned long)memap.ap_idr,
+               (unsigned long)memap.ctrl_stat,
+               (unsigned long)memap.transfer_errors);
+        printf("last_swd ack=0x%02x data=0x%08lx parity=%lu/%lu\n",
+               debug.ack,
+               (unsigned long)debug.data,
+               (unsigned long)debug.parity,
+               (unsigned long)debug.expected_parity);
+        goto done;
+    }
+
+    printf("MEM-AP ready dp_id=0x%08lx ap_idr=0x%08lx ctrl=0x%08lx errors=%lu\n",
+           (unsigned long)memap.dp_idcode,
+           (unsigned long)memap.ap_idr,
+           (unsigned long)memap.ctrl_stat,
+           (unsigned long)memap.transfer_errors);
+
+    print_mem_read("DBGMCU", 0xe0042000u);
+    print_mem_read("CPUID", 0xe000ed00u);
+    print_mem_read("DHCSR", 0xe000edf0u);
+    print_mem_read("FLASH_OPTR", 0x40022020u);
+    print_mem_read("FLASH_SR", 0x40022010u);
+    print_mem_read("SRAM", sram_base);
+    print_mem_write_read("SRAM", sram_base, 0x12345678u);
+
+    print_mem_write_read("SRAM-halt", sram_base, 0x89abcdefu);
+
+    if (!stm32l452_init_hsi_pll_80mhz(&target)) {
+        printf("clock init failed rcc_cr=0x%08lx rcc_cfgr=0x%08lx flash_acr=0x%08lx\n",
+               (unsigned long)target.rcc_cr,
+               (unsigned long)target.rcc_cfgr,
+               (unsigned long)target.flash_acr);
+        goto done;
+    }
+    printf("clock ok HSI16->PLL 80MHz rcc_cr=0x%08lx rcc_cfgr=0x%08lx flash_acr=0x%08lx\n",
+           (unsigned long)target.rcc_cr,
+           (unsigned long)target.rcc_cfgr,
+           (unsigned long)target.flash_acr);
+
+    benchmark_marker_pulse();
+    printf("\nSRAM benchmark base=0x%08lx\n", (unsigned long)sram_base);
+    if (request.benchmark_hz) {
+        stm32l452_sram_bench_t r = stm32l452_sram_benchmark(
+            request.benchmark_hz,
+            sram_base,
+            DEFAULT_SINGLE_WORDS);
+        print_bench_result(r);
+        usb_hid_boot_task();
+    } else {
+        for (size_t i = 0; i < sizeof(bench_points) / sizeof(bench_points[0]); i++) {
+            stm32l452_sram_bench_t r = stm32l452_sram_benchmark(
+                bench_points[i].hz,
+                sram_base,
+                bench_points[i].words);
+            print_bench_result(r);
+            usb_hid_boot_task();
+        }
+    }
+
+done:
+    printf("\nDone. Send HID command 0x%02x to repeat.\n", HID_CMD_START_TEST);
+    fflush(stdout);
+}
+
+int main(void)
+{
+    stdio_init_all();
+    sleep_ms(2500);
+
+    while (true) {
+        swd_run_request_t request = wait_for_start_command();
+        run_swd_benchmark(request);
+    }
+}
