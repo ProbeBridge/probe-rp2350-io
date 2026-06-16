@@ -60,8 +60,9 @@ static uint32_t read_le32(const uint8_t *data)
 static void print_bench_result(stm32l452_sram_bench_t r)
 {
     uint32_t bytes = r.words * 4u;
+    swd_memap_debug_t mem_debug = swd_memap_debug_get();
 
-    printf("%2lu MHz: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu\n",
+    printf("%2lu MHz: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
            (unsigned long)(r.swclk_hz / 1000000u),
            r.ok ? 1u : 0u,
            (unsigned long)r.words,
@@ -79,7 +80,13 @@ static void print_bench_result(stm32l452_sram_bench_t r)
            r.last_ack,
            (unsigned long)r.last_data,
            (unsigned long)r.last_parity,
-           (unsigned long)r.last_expected_parity);
+           (unsigned long)r.last_expected_parity,
+           (unsigned long)mem_debug.read_phase,
+           (unsigned long)mem_debug.read_index,
+           (unsigned long)mem_debug.read_chunk,
+           (unsigned long)mem_debug.read_transferred,
+           (unsigned long)mem_debug.read_wait_count,
+           mem_debug.last_ap_ack);
 }
 
 static void print_mem_read(const char *name, uint32_t addr)

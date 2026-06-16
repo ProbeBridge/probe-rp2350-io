@@ -46,6 +46,8 @@ uint8_t swd_read_dp(uint8_t addr, uint32_t *data);
 uint8_t swd_write_dp(uint8_t addr, uint32_t data);
 uint8_t swd_read_ap_reg(uint8_t addr, uint32_t *data);
 uint8_t swd_write_ap_reg(uint8_t addr, uint32_t data);
+swd_burst_result_t swd_read_dp_reg_burst(uint8_t addr, uint32_t *data, uint32_t count);
+swd_burst_result_t swd_read_ap_reg_burst(uint8_t addr, uint32_t *data, uint32_t count);
 swd_burst_result_t swd_write_ap_reg_burst(uint8_t addr, const uint32_t *data, uint32_t count);
 uint8_t swd_read_idcode(uint32_t *idcode);
 void swd_stats_reset(void);

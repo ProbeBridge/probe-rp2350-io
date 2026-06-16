@@ -1,6 +1,7 @@
 #include "swd_host.h"
 
 #include "hardware/clocks.h"
+#include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/pio.h"
 #include "hardware/regs/pio.h"
@@ -19,7 +20,9 @@
 #define SWD_RX_PIO_CYCLES 5.0f
 #define SWD_REQACK_PIO_CYCLES 4.0f
 #define SWD_WDATA_PIO_CYCLES 2.0f
-#define SWD_RTXN_PIO_CYCLES 5.0f
+#define SWD_RTXN_PIO_CYCLES 6.0f
+#define SWD_READ_BURST_DMA_MAX 64u
+#define SWD_READ_BURST_TIMEOUT_US 2000u
 
 #define DP_ABORT 0x00u
 #define SWDIO_MASK (1u << SWDIO_PIN)
@@ -407,6 +410,8 @@ static uint8_t swd_request_ack(bool ap, bool read, uint8_t addr)
 #endif
 }
 
+static void swd_read_data_parity_turn(uint32_t *value, uint32_t *parity);
+
 static uint8_t swd_read_request_data32(bool ap, uint8_t addr, uint32_t *data, uint32_t *parity)
 {
 #if SWD_USE_GPIO_REFERENCE
@@ -420,48 +425,10 @@ static uint8_t swd_read_request_data32(bool ap, uint8_t addr, uint32_t *data, ui
     }
     return ack;
 #else
-    uint32_t request = make_request(ap, true, addr);
-    uint32_t pins = SWCLK_MASK | ((request & 1u) ? SWDIO_MASK : 0u);
-    uint8_t ack = SWD_ACK_WAIT;
-
-    swd_debug_marker_set(true);
-
-    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
-    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, 0u, SWCLK_MASK | SWDIO_MASK);
-    pio_interrupt_clear(s_rtxn_pio, 0);
-    pio_clear_txstall(s_rtxn_pio, s_rtxn_sm);
-    pio_sm_set_pins_with_mask(s_rtxn_pio, s_rtxn_sm, pins, SWCLK_MASK | SWDIO_MASK);
-    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, SWCLK_MASK | SWDIO_MASK, SWCLK_MASK | SWDIO_MASK);
-    pio_select_rtxn_pio();
-    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, true);
-    pio_sm_put_blocking(s_rtxn_pio, s_rtxn_sm, request);
-    wait_pio_irq(s_rtxn_pio, 0);
-
-    if (pio_sm_get_rx_fifo_level(s_rtxn_pio, s_rtxn_sm) >= 2u) {
-        uint32_t extra_raw;
-
-        if (data) {
-            *data = pio_sm_get_blocking(s_rtxn_pio, s_rtxn_sm);
-        } else {
-            (void)pio_sm_get_blocking(s_rtxn_pio, s_rtxn_sm);
-        }
-        extra_raw = pio_sm_get_blocking(s_rtxn_pio, s_rtxn_sm) >> 30;
-        if (parity) {
-            *parity = extra_raw & 1u;
-        }
-        ack = SWD_ACK_OK;
-    } else {
-        while (!pio_sm_is_rx_fifo_empty(s_rtxn_pio, s_rtxn_sm)) {
-            (void)pio_sm_get_blocking(s_rtxn_pio, s_rtxn_sm);
-        }
+    uint8_t ack = swd_request_ack(ap, true, addr);
+    if (ack == SWD_ACK_OK) {
+        swd_read_data_parity_turn(data, parity);
     }
-
-    pio_wait_txstall(s_rtxn_pio, s_rtxn_sm);
-    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
-    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, 0u, SWCLK_MASK | SWDIO_MASK);
-    pio_select_main_pio();
-    swd_debug_marker_set(false);
-
     return ack;
 #endif
 }
@@ -989,9 +956,204 @@ static uint8_t swd_write_reg(bool ap, uint8_t addr, uint32_t data)
     return ack;
 }
 
+#if !SWD_USE_GPIO_REFERENCE
+static swd_burst_result_t swd_read_pio_burst(uint32_t request, uint32_t *data, uint32_t count)
+{
+    swd_burst_result_t result = {
+        .transferred = 0,
+        .ack = SWD_ACK_OK,
+    };
+    uint32_t raw[SWD_READ_BURST_DMA_MAX * 2u];
+    uint32_t pins = SWCLK_MASK | ((request & 1u) ? SWDIO_MASK : 0u);
+    int tx_dma;
+    int rx_dma;
+    bool timeout = false;
+    bool pio_error = false;
+    uint32_t rx_words = 0;
+
+    if (count == 0u) {
+        return result;
+    }
+    if (!data) {
+        result.ack = 0u;
+        s_stats.ack_protocol++;
+        return result;
+    }
+    if (count > SWD_READ_BURST_DMA_MAX) {
+        result.ack = 0u;
+        s_stats.ack_protocol++;
+        return result;
+    }
+
+    tx_dma = dma_claim_unused_channel(false);
+    rx_dma = dma_claim_unused_channel(false);
+    if (tx_dma < 0 || rx_dma < 0) {
+        if (tx_dma >= 0) {
+            dma_channel_unclaim((uint)tx_dma);
+        }
+        if (rx_dma >= 0) {
+            dma_channel_unclaim((uint)rx_dma);
+        }
+        result.ack = 0u;
+        s_stats.ack_protocol++;
+        return result;
+    }
+
+    swd_debug_marker_set(true);
+    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
+    pio_sm_init(s_rtxn_pio, s_rtxn_sm, s_rtxn_offset, &s_rtxn_config);
+    pio_sm_clear_fifos(s_rtxn_pio, s_rtxn_sm);
+    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, 0u, SWCLK_MASK | SWDIO_MASK);
+    pio_interrupt_clear(s_rtxn_pio, 0);
+    pio_interrupt_clear(s_rtxn_pio, 1);
+    pio_clear_txstall(s_rtxn_pio, s_rtxn_sm);
+    pio_sm_set_pins_with_mask(s_rtxn_pio, s_rtxn_sm, pins, SWCLK_MASK | SWDIO_MASK);
+    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm,
+        SWCLK_MASK | SWDIO_MASK, SWCLK_MASK | SWDIO_MASK);
+    pio_select_rtxn_pio();
+
+    dma_channel_config rx_config = dma_channel_get_default_config((uint)rx_dma);
+    channel_config_set_transfer_data_size(&rx_config, DMA_SIZE_32);
+    channel_config_set_read_increment(&rx_config, false);
+    channel_config_set_write_increment(&rx_config, true);
+    channel_config_set_dreq(&rx_config, pio_get_dreq(s_rtxn_pio, s_rtxn_sm, false));
+    dma_channel_configure((uint)rx_dma,
+                          &rx_config,
+                          raw,
+                          &s_rtxn_pio->rxf[s_rtxn_sm],
+                          count * 2u,
+                          false);
+
+    dma_channel_config tx_config = dma_channel_get_default_config((uint)tx_dma);
+    channel_config_set_transfer_data_size(&tx_config, DMA_SIZE_32);
+    channel_config_set_read_increment(&tx_config, false);
+    channel_config_set_write_increment(&tx_config, false);
+    channel_config_set_dreq(&tx_config, pio_get_dreq(s_rtxn_pio, s_rtxn_sm, true));
+    dma_channel_configure((uint)tx_dma,
+                          &tx_config,
+                          &s_rtxn_pio->txf[s_rtxn_sm],
+                          &request,
+                          count,
+                          false);
+
+    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, true);
+    dma_start_channel_mask((1u << (uint)rx_dma) | (1u << (uint)tx_dma));
+
+    absolute_time_t deadline = make_timeout_time_us(SWD_READ_BURST_TIMEOUT_US);
+    while (dma_channel_is_busy((uint)rx_dma)) {
+        if (pio_interrupt_get(s_rtxn_pio, 1)) {
+            pio_error = true;
+            break;
+        }
+        if (time_reached(deadline)) {
+            timeout = true;
+            break;
+        }
+        tight_loop_contents();
+    }
+
+    if (timeout || pio_error) {
+        uint32_t remaining = dma_channel_hw_addr((uint)rx_dma)->transfer_count;
+        rx_words = count * 2u;
+        if (remaining <= rx_words) {
+            rx_words -= remaining;
+        } else {
+            rx_words = 0;
+        }
+        dma_channel_abort((uint)tx_dma);
+        dma_channel_abort((uint)rx_dma);
+        result.ack = SWD_ACK_WAIT;
+        s_debug.ack = result.ack;
+        s_debug.data = 0;
+        s_debug.parity = 0;
+        s_debug.expected_parity = 0;
+        s_stats.ack_wait++;
+    } else {
+        dma_channel_wait_for_finish_blocking((uint)tx_dma);
+        pio_wait_txstall(s_rtxn_pio, s_rtxn_sm);
+        rx_words = count * 2u;
+    }
+
+    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
+    pio_interrupt_clear(s_rtxn_pio, 1);
+    dma_channel_unclaim((uint)tx_dma);
+    dma_channel_unclaim((uint)rx_dma);
+
+    {
+        uint32_t complete = rx_words / 2u;
+        if (complete > count) {
+            complete = count;
+        }
+        for (uint32_t i = 0; i < complete; i++) {
+            uint32_t value = raw[i * 2u];
+            uint32_t extra_raw = raw[i * 2u + 1u] >> 31;
+            uint32_t bit_parity = extra_raw & 1u;
+            uint32_t expected_parity = parity32(value);
+
+            s_debug.ack = SWD_ACK_OK;
+            s_debug.data = value;
+            s_debug.parity = bit_parity;
+            s_debug.expected_parity = expected_parity;
+            s_stats.ack_ok++;
+
+            if (bit_parity != expected_parity) {
+                s_stats.parity_errors++;
+                result.ack = 0u;
+                break;
+            }
+
+            data[i] = value;
+            result.transferred++;
+        }
+    }
+
+    pio_sm_clear_fifos(s_rtxn_pio, s_rtxn_sm);
+    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, 0u, SWCLK_MASK | SWDIO_MASK);
+    pio_select_main_pio();
+    swd_debug_marker_set(false);
+
+    if (timeout || pio_error) {
+        swd_turnaround_to_host();
+        swd_idle();
+    }
+
+    return result;
+}
+#endif
+
 uint8_t swd_read_dp(uint8_t addr, uint32_t *data)
 {
     return swd_read_reg(false, addr, data);
+}
+
+swd_burst_result_t swd_read_dp_reg_burst(uint8_t addr, uint32_t *data, uint32_t count)
+{
+    swd_burst_result_t result = {
+        .transferred = 0,
+        .ack = SWD_ACK_OK,
+    };
+
+    if (count == 0u) {
+        return result;
+    }
+    if (!data) {
+        result.ack = 0u;
+        s_stats.ack_protocol++;
+        return result;
+    }
+
+#if SWD_USE_GPIO_REFERENCE
+    for (uint32_t i = 0; i < count; i++) {
+        result.ack = swd_read_reg(false, addr, &data[i]);
+        if (result.ack != SWD_ACK_OK) {
+            return result;
+        }
+        result.transferred++;
+    }
+    return result;
+#else
+    return swd_read_pio_burst(make_request(false, true, addr), data, count);
+#endif
 }
 
 uint8_t swd_write_dp(uint8_t addr, uint32_t data)
@@ -1002,6 +1164,36 @@ uint8_t swd_write_dp(uint8_t addr, uint32_t data)
 uint8_t swd_read_ap_reg(uint8_t addr, uint32_t *data)
 {
     return swd_read_reg(true, addr, data);
+}
+
+swd_burst_result_t swd_read_ap_reg_burst(uint8_t addr, uint32_t *data, uint32_t count)
+{
+    swd_burst_result_t result = {
+        .transferred = 0,
+        .ack = SWD_ACK_OK,
+    };
+
+    if (count == 0u) {
+        return result;
+    }
+    if (!data) {
+        result.ack = 0u;
+        s_stats.ack_protocol++;
+        return result;
+    }
+
+#if SWD_USE_GPIO_REFERENCE
+    for (uint32_t i = 0; i < count; i++) {
+        result.ack = swd_read_reg(true, addr, &data[i]);
+        if (result.ack != SWD_ACK_OK) {
+            return result;
+        }
+        result.transferred++;
+    }
+    return result;
+#else
+    return swd_read_pio_burst(make_request(true, true, addr), data, count);
+#endif
 }
 
 uint8_t swd_write_ap_reg(uint8_t addr, uint32_t data)

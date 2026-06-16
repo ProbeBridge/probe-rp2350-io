@@ -21,6 +21,7 @@
 #define MEM_AP_CSW_32BIT_INC 0x23000052u
 #define MEM_AP_CSW_32BIT_NOINC 0x23000042u
 #define SWD_RETRY_COUNT 128u
+#define SWD_READ_AP_BURST_MAX 16u
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
@@ -207,6 +208,86 @@ static bool swd_read_ap(uint8_t ap_addr, uint32_t *value)
     return swd_read_dp_checked(DP_RDBUFF, value);
 }
 
+static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *values, uint32_t word_count)
+{
+    uint32_t index = 0;
+    uint32_t wait_count = 0;
+
+    if (word_count == 0u) {
+        return true;
+    }
+    if (!values) {
+        s_errors++;
+        return false;
+    }
+    if (!swd_select_ap(0, ap_addr)) {
+        return false;
+    }
+
+    while (index < word_count) {
+        uint32_t chunk = word_count - index;
+
+        if (chunk > SWD_READ_AP_BURST_MAX) {
+            chunk = SWD_READ_AP_BURST_MAX;
+        }
+        s_debug.read_phase = 1u;
+        s_debug.read_index = index;
+        s_debug.read_chunk = chunk;
+        s_debug.read_transferred = 0u;
+        swd_burst_result_t burst = swd_read_ap_reg_burst((uint8_t)(ap_addr & 0x0cu),
+            &values[index], chunk);
+
+        s_debug.last_ap_addr = ap_addr;
+        s_debug.last_ap_ack = burst.ack;
+        s_debug.read_phase = 2u;
+        s_debug.read_transferred = burst.transferred;
+
+        if (burst.transferred > 0u) {
+            for (uint32_t i = 1; i < burst.transferred; i++) {
+                values[index + i - 1u] = values[index + i];
+            }
+            uint8_t rdbuff_ack = retry_read_dp(DP_RDBUFF,
+                &values[index + burst.transferred - 1u]);
+            s_debug.last_flush_ack = rdbuff_ack;
+            s_debug.last_flush_value = values[index + burst.transferred - 1u];
+            if (rdbuff_ack != SWD_ACK_OK) {
+                s_debug.read_phase = 3u;
+                s_errors++;
+                return false;
+            }
+            s_debug.last_ap_value = values[index + burst.transferred - 1u];
+            index += burst.transferred;
+            s_debug.read_index = index;
+        }
+
+        if (burst.ack == SWD_ACK_OK) {
+            continue;
+        }
+        if (burst.ack != SWD_ACK_WAIT || wait_count++ >= SWD_RETRY_COUNT) {
+            s_debug.read_phase = 6u;
+            s_debug.read_wait_count = wait_count;
+            s_errors++;
+            return false;
+        }
+        s_debug.read_wait_count = wait_count;
+
+        sleep_us(5);
+        if (burst.transferred == 0u) {
+            continue;
+        }
+        if (!swd_write_ap(AP_TAR, mem_addr + index * 4u)) {
+            s_debug.read_phase = 4u;
+            return false;
+        }
+        if (!swd_select_ap(0, ap_addr)) {
+            s_debug.read_phase = 5u;
+            return false;
+        }
+    }
+
+    return true;
+}
+
 bool swd_memap_init(swd_memap_state_t *state)
 {
     uint32_t ctrl = 0;
@@ -333,12 +414,7 @@ bool swd_mem_read_block32(uint32_t addr, uint32_t *values, uint32_t word_count)
     if (!swd_write_ap(AP_TAR, addr)) {
         return false;
     }
-    for (uint32_t i = 0; i < word_count; i++) {
-        if (!swd_read_ap(AP_DRW, &values[i])) {
-            return false;
-        }
-    }
-    return true;
+    return swd_read_ap_block(AP_DRW, addr, values, word_count);
 }
 
 swd_memap_debug_t swd_memap_debug_get(void)

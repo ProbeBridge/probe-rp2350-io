@@ -125,39 +125,42 @@ ackloop:
 
 .wrap_target
     pull block      side 1
+    set pindirs, 1  side 1
     set x, 7        side 1
 txloop:
-    out pins, 1     side 0
-    nop             side 0
-    nop             side 1
-    jmp x-- txloop  side 1 [1]
+    out pins, 1     side 0 [2]
+    jmp x-- txloop  side 1 [2]
     set pindirs, 0  side 1
     nop             side 0
     nop             side 1 [1]
     nop             side 0 [1]
     jmp pin ack0_ok side 0
     set x, 1        side 1
-    jmp extraloop   side 1
+    jmp error_sample side 1
 ack0_ok:
     nop             side 1 [1]
     nop             side 0 [1]
-    jmp pin done    side 0
+    jmp pin error_push side 0
     nop             side 1 [1]
     nop             side 0 [1]
-    jmp pin done    side 0
-    nop             side 1
+    jmp pin error_push side 0
     set x, 31       side 1
 datloop:
-    nop             side 0 [1]
+    nop             side 0 [2]
     in pins, 1      side 0
     jmp x-- datloop side 1 [1]
     push block      side 1
-    set x, 1        side 1
-extraloop:
-    nop             side 0 [1]
+    mov isr, null   side 0 [2]
     in pins, 1      side 0
-    jmp x-- extraloop side 1 [1]
-    push block      side 1
-done:
-    irq 0           side 1
+    nop             side 1 [1]
+    push block      side 0 [1]
 .wrap
+
+error_sample:
+    in pins, 1      side 0 [1]
+    jmp x-- error_sample side 1 [1]
+error_push:
+    push block      side 1
+    irq 1           side 1
+error_loop:
+    jmp error_loop  side 1

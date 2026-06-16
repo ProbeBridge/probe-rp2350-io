@@ -33,6 +33,7 @@ target_link_libraries(rp2350_swd_bench
     pico_stdlib
     pico_unique_id
     hardware_clocks
+    hardware_dma
     hardware_pio
 )
 

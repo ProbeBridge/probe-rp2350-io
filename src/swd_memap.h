@@ -16,6 +16,11 @@ typedef struct {
     uint8_t last_flush_ack;
     uint32_t last_ap_value;
     uint32_t last_flush_value;
+    uint32_t read_index;
+    uint32_t read_chunk;
+    uint32_t read_transferred;
+    uint32_t read_wait_count;
+    uint32_t read_phase;
 } swd_memap_debug_t;
 
 bool swd_memap_init(swd_memap_state_t *state);
