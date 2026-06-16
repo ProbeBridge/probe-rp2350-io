@@ -19,26 +19,26 @@ typedef struct {
 
 #define HID_CMD_START_TEST 0x20u
 #define SWD_CONNECT_HZ (8000u * 1000u)
-#define DEFAULT_SINGLE_WORDS 64u
+#define DEFAULT_SINGLE_WORDS SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX
 
 static const bench_point_t bench_points[] = {
-    {1000u * 1000u, 64u},
-    {2000u * 1000u, 64u},
-    {4000u * 1000u, 64u},
-    {8000u * 1000u, 64u},
-    {10000u * 1000u, 64u},
-    {12000u * 1000u, 64u},
-    {14000u * 1000u, 64u},
-    {15000u * 1000u, 64u},
-    {16000u * 1000u, 64u},
-    {17000u * 1000u, 64u},
-    {18000u * 1000u, 64u},
-    {20000u * 1000u, 64u},
-    {22000u * 1000u, 64u},
-    {24000u * 1000u, 64u},
-    {30000u * 1000u, 64u},
-    {40000u * 1000u, 64u},
-    {50000u * 1000u, 64u},
+    {1000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {2000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {4000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {8000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {10000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {12000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {14000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {15000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {16000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {17000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {18000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {20000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {22000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {24000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {30000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {40000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
+    {50000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
 };
 
 static double kib_per_second(uint32_t bytes, uint32_t usec)
@@ -195,6 +195,10 @@ static void run_swd_benchmark(swd_run_request_t request)
     printf("SWD connect=%lu Hz benchmark=%lu Hz\n",
            (unsigned long)request.connect_hz,
            (unsigned long)request.benchmark_hz);
+    printf("DAP TransferBlock max write=%lu words read=%lu words bench=%lu words\n",
+           (unsigned long)SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX,
+           (unsigned long)SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX,
+           (unsigned long)DEFAULT_SINGLE_WORDS);
 
     swd_host_init(request.connect_hz);
 

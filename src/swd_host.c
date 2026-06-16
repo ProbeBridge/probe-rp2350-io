@@ -21,7 +21,7 @@
 #define SWD_REQACK_PIO_CYCLES 4.0f
 #define SWD_WDATA_PIO_CYCLES 2.0f
 #define SWD_RTXN_PIO_CYCLES 6.0f
-#define SWD_READ_BURST_DMA_MAX 64u
+#define SWD_READ_BURST_DMA_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
 #define SWD_READ_BURST_TIMEOUT_US 2000u
 
 #define DP_ABORT 0x00u
@@ -56,6 +56,7 @@ static swd_stats_t s_stats;
 static swd_debug_t s_debug;
 static uint32_t s_gpio_delay_cycles;
 static bool s_reset_ready;
+static uint32_t s_read_burst_raw[SWD_READ_BURST_DMA_MAX * 2u];
 
 static uint32_t parity32(uint32_t value)
 {
@@ -374,6 +375,8 @@ static uint32_t swd_rx_bits(uint32_t count)
     return result;
 #endif
 }
+
+static void swd_turnaround_to_target(void);
 
 static uint8_t swd_request_ack(bool ap, bool read, uint8_t addr)
 {
@@ -963,14 +966,12 @@ static swd_burst_result_t swd_read_pio_burst(uint32_t request, uint32_t *data, u
         .transferred = 0,
         .ack = SWD_ACK_OK,
     };
-    uint32_t raw[SWD_READ_BURST_DMA_MAX * 2u];
     uint32_t pins = SWCLK_MASK | ((request & 1u) ? SWDIO_MASK : 0u);
     int tx_dma;
     int rx_dma;
     bool timeout = false;
     bool pio_error = false;
     uint32_t rx_words = 0;
-
     if (count == 0u) {
         return result;
     }
@@ -1019,7 +1020,7 @@ static swd_burst_result_t swd_read_pio_burst(uint32_t request, uint32_t *data, u
     channel_config_set_dreq(&rx_config, pio_get_dreq(s_rtxn_pio, s_rtxn_sm, false));
     dma_channel_configure((uint)rx_dma,
                           &rx_config,
-                          raw,
+                          s_read_burst_raw,
                           &s_rtxn_pio->rxf[s_rtxn_sm],
                           count * 2u,
                           false);
@@ -1085,8 +1086,8 @@ static swd_burst_result_t swd_read_pio_burst(uint32_t request, uint32_t *data, u
             complete = count;
         }
         for (uint32_t i = 0; i < complete; i++) {
-            uint32_t value = raw[i * 2u];
-            uint32_t extra_raw = raw[i * 2u + 1u] >> 31;
+            uint32_t value = s_read_burst_raw[i * 2u];
+            uint32_t extra_raw = s_read_burst_raw[i * 2u + 1u] >> 31;
             uint32_t bit_parity = extra_raw & 1u;
             uint32_t expected_parity = parity32(value);
 

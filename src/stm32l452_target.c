@@ -222,7 +222,7 @@ static bool stm32l452_hardware_reset_halt(stm32l452_init_t *result,
     }
 
     swd_target_reset_assert(false);
-    sleep_ms(5);
+    sleep_us(100);
     (void)swd_memap_init(NULL);
 
     for (uint32_t i = 0; i < 200; i++) {

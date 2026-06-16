@@ -21,7 +21,8 @@
 #define MEM_AP_CSW_32BIT_INC 0x23000052u
 #define MEM_AP_CSW_32BIT_NOINC 0x23000042u
 #define SWD_RETRY_COUNT 128u
-#define SWD_READ_AP_BURST_MAX 16u
+#define SWD_WRITE_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX
+#define SWD_READ_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
@@ -147,8 +148,13 @@ static bool swd_write_ap_block(uint8_t ap_addr, uint32_t mem_addr, const uint32_
     }
 
     while (index < word_count) {
+        uint32_t chunk = word_count - index;
+
+        if (chunk > SWD_WRITE_AP_BURST_MAX) {
+            chunk = SWD_WRITE_AP_BURST_MAX;
+        }
         swd_burst_result_t burst = swd_write_ap_reg_burst((uint8_t)(ap_addr & 0x0cu),
-            &values[index], word_count - index);
+            &values[index], chunk);
 
         index += burst.transferred;
         s_debug.last_ap_addr = ap_addr;
@@ -160,7 +166,7 @@ static bool swd_write_ap_block(uint8_t ap_addr, uint32_t mem_addr, const uint32_
         s_debug.last_ap_ack = burst.ack;
 
         if (burst.ack == SWD_ACK_OK) {
-            return true;
+            continue;
         }
         if (burst.ack != SWD_ACK_WAIT || wait_count++ >= SWD_RETRY_COUNT) {
             s_errors++;
