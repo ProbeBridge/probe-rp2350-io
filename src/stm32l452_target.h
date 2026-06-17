@@ -24,6 +24,12 @@ typedef struct {
     uint32_t rcc_cr;
     uint32_t rcc_cfgr;
     uint32_t rcc_pllcfgr;
+    uint32_t rcc_pllckselr;
+    uint32_t rcc_pll1divr;
+    uint32_t rcc_d1cfgr;
+    uint32_t pwr_cr3;
+    uint32_t pwr_d3cr;
+    uint32_t syscfg_pwrcr;
     uint32_t flash_acr;
 } stm32l452_init_t;
 

@@ -24,6 +24,7 @@ typedef struct {
 } swd_memap_debug_t;
 
 bool swd_memap_init(swd_memap_state_t *state);
+bool swd_memap_recover(void);
 bool swd_mem_read32(uint32_t addr, uint32_t *value);
 bool swd_mem_write32(uint32_t addr, uint32_t value);
 bool swd_mem_write32_no_flush(uint32_t addr, uint32_t value);

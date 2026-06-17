@@ -79,10 +79,10 @@ static const target_profile_t target_l452 = {
 static const target_profile_t target_h750 = {
     .id = SWD_TARGET_H750,
     .name = "STM32H750VBT6",
-    .clock_name = "HSI64->PLL1 192MHz",
+    .clock_name = "HSI64->PLL1 480MHz",
     .sram_base = STM32H750_AXI_SRAM_BASE,
     .reset_halt = stm32h750_reset_halt_core,
-    .init_clock = stm32h750_init_hsi_pll_192mhz,
+    .init_clock = stm32h750_init_pll_480mhz,
 };
 
 static double kib_per_second(uint32_t bytes, uint32_t usec)
@@ -470,6 +470,16 @@ static void run_swd_benchmark(swd_run_request_t request)
                (unsigned long)target.rcc_cr,
                (unsigned long)target.rcc_cfgr,
                (unsigned long)target.flash_acr);
+        if (profile->id == SWD_TARGET_H750) {
+            printf("h750 clock detail pllckselr=0x%08lx pllcfgr=0x%08lx pll1divr=0x%08lx d1cfgr=0x%08lx pwr_cr3=0x%08lx pwr_d3cr=0x%08lx syscfg_pwrcr=0x%08lx\n",
+                   (unsigned long)target.rcc_pllckselr,
+                   (unsigned long)target.rcc_pllcfgr,
+                   (unsigned long)target.rcc_pll1divr,
+                   (unsigned long)target.rcc_d1cfgr,
+                   (unsigned long)target.pwr_cr3,
+                   (unsigned long)target.pwr_d3cr,
+                   (unsigned long)target.syscfg_pwrcr);
+        }
         goto done;
     }
     printf("clock ok %s rcc_cr=0x%08lx rcc_cfgr=0x%08lx flash_acr=0x%08lx\n",
@@ -477,6 +487,16 @@ static void run_swd_benchmark(swd_run_request_t request)
            (unsigned long)target.rcc_cr,
            (unsigned long)target.rcc_cfgr,
            (unsigned long)target.flash_acr);
+    if (profile->id == SWD_TARGET_H750) {
+        printf("h750 clock detail pllckselr=0x%08lx pllcfgr=0x%08lx pll1divr=0x%08lx d1cfgr=0x%08lx pwr_cr3=0x%08lx pwr_d3cr=0x%08lx syscfg_pwrcr=0x%08lx\n",
+               (unsigned long)target.rcc_pllckselr,
+               (unsigned long)target.rcc_pllcfgr,
+               (unsigned long)target.rcc_pll1divr,
+               (unsigned long)target.rcc_d1cfgr,
+               (unsigned long)target.pwr_cr3,
+               (unsigned long)target.pwr_d3cr,
+               (unsigned long)target.syscfg_pwrcr);
+    }
 
     printf("\nSRAM benchmark base=0x%08lx\n", (unsigned long)sram_base);
     if (request.benchmark_hz) {

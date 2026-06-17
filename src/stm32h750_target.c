@@ -35,6 +35,9 @@
 #define DBGMCU_APB4FZ1_IWDG1_IWDG2 0x000c0000u
 
 #define FLASH_ACR 0x52002000u
+#define SYSCFG_PWRCR 0x5800042cu
+#define PWR_CR3 0x5802480cu
+#define PWR_D3CR 0x58024818u
 #define RCC_CR 0x58024400u
 #define RCC_CFGR 0x58024410u
 #define RCC_D1CFGR 0x58024418u
@@ -43,6 +46,8 @@
 #define RCC_PLLCKSELR 0x58024428u
 #define RCC_PLLCFGR 0x5802442cu
 #define RCC_PLL1DIVR 0x58024430u
+#define RCC_PLL1FRACR 0x58024434u
+#define RCC_APB4ENR 0x580244f4u
 
 #define RCC_CR_HSION 0x00000001u
 #define RCC_CR_HSIRDY 0x00000004u
@@ -55,6 +60,34 @@
 #define RCC_CFGR_SWS_MASK 0x00000038u
 #define RCC_CFGR_SWS_HSI 0x00000000u
 #define RCC_CFGR_SWS_PLL1 0x00000018u
+
+#define RCC_D1CFGR_HPRE_DIV2 0x00000008u
+#define RCC_D1CFGR_D1PPRE_DIV2 0x00000040u
+#define RCC_D2CFGR_D2PPRE1_DIV2 0x00000040u
+#define RCC_D2CFGR_D2PPRE2_DIV2 0x00000400u
+#define RCC_D3CFGR_D3PPRE_DIV2 0x00000040u
+
+#define RCC_PLLCKSELR_PLLSRC_HSI 0x00000000u
+#define RCC_PLLCKSELR_DIVM1_SHIFT 4u
+
+#define RCC_PLLCFGR_PLL1FRACEN 0x00000001u
+#define RCC_PLLCFGR_PLL1VCOSEL 0x00000002u
+#define RCC_PLLCFGR_PLL1RGE_MASK 0x0000000cu
+#define RCC_PLLCFGR_PLL1RGE_3 0x0000000cu
+#define RCC_PLLCFGR_DIVP1EN 0x00010000u
+#define RCC_PLLCFGR_DIVQ1EN 0x00020000u
+#define RCC_PLLCFGR_DIVR1EN 0x00040000u
+
+#define RCC_APB4ENR_SYSCFGEN 0x00000002u
+
+#define PWR_CR3_SCUEN 0x00000004u
+#define PWR_CR3_LDOEN 0x00000002u
+#define PWR_CR3_BYPASS 0x00000001u
+#define PWR_CR3_SUPPLY_MASK (PWR_CR3_SCUEN | PWR_CR3_LDOEN | PWR_CR3_BYPASS)
+#define PWR_D3CR_VOS_MASK 0x0000c000u
+#define PWR_D3CR_VOS_SCALE1 0x0000c000u
+#define PWR_D3CR_VOSRDY 0x00002000u
+#define SYSCFG_PWRCR_ODEN 0x00000001u
 
 static bool poll_bits(uint32_t addr, uint32_t mask, uint32_t expected, uint32_t *last)
 {
@@ -92,6 +125,128 @@ static bool mem_mmw(uint32_t addr, uint32_t set_bits, uint32_t clear_bits, uint3
         *last = value;
     }
     return true;
+}
+
+static bool mem_mmw_retry(uint32_t addr,
+                          uint32_t set_bits,
+                          uint32_t clear_bits,
+                          uint32_t *last,
+                          uint32_t attempts)
+{
+    for (uint32_t i = 0; i < attempts; i++) {
+        if (mem_mmw(addr, set_bits, clear_bits, last)) {
+            return true;
+        }
+        (void)swd_memap_recover();
+        sleep_us(10);
+    }
+    return false;
+}
+
+static bool mem_write32_retry(uint32_t addr, uint32_t value, uint32_t attempts)
+{
+    for (uint32_t i = 0; i < attempts; i++) {
+        if (swd_mem_write32(addr, value)) {
+            return true;
+        }
+        (void)swd_memap_recover();
+        sleep_us(10);
+    }
+    return false;
+}
+
+static bool mem_modify32(uint32_t addr, uint32_t clear_mask, uint32_t set_bits, uint32_t *last)
+{
+    uint32_t value = 0;
+
+    if (!swd_mem_read32(addr, &value)) {
+        return false;
+    }
+    value = (value & ~clear_mask) | set_bits;
+    if (!swd_mem_write32(addr, value)) {
+        return false;
+    }
+    if (last) {
+        *last = value;
+    }
+    return true;
+}
+
+static bool h750_enable_syscfg_clock(void)
+{
+    uint32_t value = 0;
+
+    for (uint32_t attempt = 0; attempt < 4; attempt++) {
+        if (mem_mmw(RCC_APB4ENR, RCC_APB4ENR_SYSCFGEN, 0, &value)) {
+            for (uint32_t i = 0; i < 16; i++) {
+                if (!swd_mem_read32(RCC_APB4ENR, &value)) {
+                    break;
+                }
+                if (value & RCC_APB4ENR_SYSCFGEN) {
+                    sleep_us(10);
+                    return true;
+                }
+                sleep_us(10);
+            }
+        }
+        (void)swd_memap_recover();
+    }
+    return false;
+}
+
+static uint32_t pll1divr_value(uint32_t n, uint32_t p, uint32_t q, uint32_t r)
+{
+    return ((n - 1u) & 0x000001ffu) |
+           (((p - 1u) << 9u) & 0x0000fe00u) |
+           (((q - 1u) << 16u) & 0x007f0000u) |
+           (((r - 1u) << 24u) & 0x7f000000u);
+}
+
+static bool h750_configure_scale0(stm32l452_init_t *result)
+{
+    uint32_t pwr_cr3 = 0;
+    uint32_t pwr_d3cr = 0;
+    uint32_t syscfg_pwrcr = 0;
+    bool ok = true;
+
+    ok = ok && swd_mem_read32(PWR_CR3, &pwr_cr3);
+    if (ok && (pwr_cr3 & PWR_CR3_SCUEN)) {
+        ok = ok && mem_modify32(PWR_CR3, PWR_CR3_SUPPLY_MASK, PWR_CR3_LDOEN, &pwr_cr3);
+        sleep_us(100);
+    } else if (ok && ((pwr_cr3 & PWR_CR3_SUPPLY_MASK) != PWR_CR3_LDOEN)) {
+        ok = false;
+    }
+
+    ok = ok && h750_enable_syscfg_clock();
+    ok = ok && mem_modify32(PWR_D3CR, PWR_D3CR_VOS_MASK, PWR_D3CR_VOS_SCALE1, &pwr_d3cr);
+    ok = ok && poll_bits(PWR_D3CR, PWR_D3CR_VOSRDY, PWR_D3CR_VOSRDY, &pwr_d3cr);
+    ok = ok && mem_mmw_retry(SYSCFG_PWRCR, SYSCFG_PWRCR_ODEN, 0, &syscfg_pwrcr, 8);
+    ok = ok && poll_bits(PWR_D3CR, PWR_D3CR_VOSRDY, PWR_D3CR_VOSRDY, &pwr_d3cr);
+
+    if (!ok) {
+        (void)swd_mem_read32(PWR_CR3, &pwr_cr3);
+        (void)swd_mem_read32(PWR_D3CR, &pwr_d3cr);
+        (void)swd_mem_read32(SYSCFG_PWRCR, &syscfg_pwrcr);
+    }
+
+    if (result) {
+        result->pwr_cr3 = pwr_cr3;
+        result->pwr_d3cr = pwr_d3cr;
+        result->syscfg_pwrcr = syscfg_pwrcr;
+    }
+    return ok;
+}
+
+static bool h750_configure_scale0_retry(stm32l452_init_t *result)
+{
+    for (uint32_t i = 0; i < 4; i++) {
+        if (h750_configure_scale0(result)) {
+            return true;
+        }
+        (void)swd_memap_recover();
+        sleep_ms(1);
+    }
+    return false;
 }
 
 static void fill_debug_freeze_regs(stm32l452_init_t *result)
@@ -188,15 +343,20 @@ bool stm32h750_reset_halt_core(stm32l452_init_t *result)
     return halted;
 }
 
-bool stm32h750_init_hsi_pll_192mhz(stm32l452_init_t *result)
+bool stm32h750_init_pll_480mhz(stm32l452_init_t *result)
 {
     uint32_t cr = 0;
     uint32_t cfgr = 0;
     uint32_t acr = 0;
+    uint32_t d1cfgr = 0;
+    uint32_t pllckselr = 0;
+    uint32_t pllcfgr = 0;
+    uint32_t pll1divr = 0;
     bool ok = true;
 
     ok = ok && mem_mmw(FLASH_ACR, 0x00000004u, 0x0000000bu, &acr);
     ok = ok && poll_bits(FLASH_ACR, 0x0000000fu, 0x00000004u, &acr);
+    ok = ok && h750_configure_scale0_retry(result);
 
     ok = ok && mem_mmw(RCC_CR, RCC_CR_HSION, RCC_CR_HSIDIV_MASK, &cr);
     ok = ok && poll_bits(RCC_CR, RCC_CR_HSIRDY, RCC_CR_HSIRDY, &cr);
@@ -211,22 +371,43 @@ bool stm32h750_init_hsi_pll_192mhz(stm32l452_init_t *result)
     }
 
     ok = ok && mem_mmw(RCC_CFGR, 0x10000000u, 0xee000007u, &cfgr);
-    ok = ok && swd_mem_write32(RCC_D1CFGR, 0x00000040u);
-    ok = ok && swd_mem_write32(RCC_D2CFGR, 0x00000440u);
-    ok = ok && swd_mem_write32(RCC_D3CFGR, 0x00000040u);
-    ok = ok && swd_mem_write32(RCC_PLLCKSELR, 0x00000040u);
-    ok = ok && mem_mmw(RCC_PLLCFGR, 0x0001000cu, 0x00000002u, NULL);
-    ok = ok && swd_mem_write32(RCC_PLL1DIVR, 0x01070217u);
-    ok = ok && mem_mmw(RCC_CR, RCC_CR_PLL1ON, 0, &cr);
+    ok = ok && swd_mem_write32(RCC_D1CFGR, RCC_D1CFGR_HPRE_DIV2 | RCC_D1CFGR_D1PPRE_DIV2);
+    ok = ok && swd_mem_write32(RCC_D2CFGR, RCC_D2CFGR_D2PPRE1_DIV2 | RCC_D2CFGR_D2PPRE2_DIV2);
+    ok = ok && swd_mem_write32(RCC_D3CFGR, RCC_D3CFGR_D3PPRE_DIV2);
+
+    pllckselr = RCC_PLLCKSELR_PLLSRC_HSI | (4u << RCC_PLLCKSELR_DIVM1_SHIFT);
+    pllcfgr = RCC_PLLCFGR_DIVP1EN | RCC_PLLCFGR_DIVQ1EN |
+              RCC_PLLCFGR_DIVR1EN | RCC_PLLCFGR_PLL1RGE_3;
+    pll1divr = pll1divr_value(60u, 2u, 4u, 2u);
+
+    ok = ok && swd_mem_write32(RCC_PLLCKSELR, pllckselr);
+    ok = ok && swd_mem_write32(RCC_PLL1DIVR, pll1divr);
+    ok = ok && swd_mem_write32(RCC_PLL1FRACR, 0);
+    ok = ok && mem_modify32(RCC_PLLCFGR,
+                            RCC_PLLCFGR_PLL1FRACEN |
+                                RCC_PLLCFGR_PLL1VCOSEL |
+                                RCC_PLLCFGR_PLL1RGE_MASK,
+                            pllcfgr,
+                            &pllcfgr);
+    ok = ok && swd_mem_read32(RCC_CR, &cr);
+    ok = ok && mem_write32_retry(RCC_CR, cr | RCC_CR_PLL1ON, 4);
     ok = ok && poll_bits(RCC_CR, RCC_CR_PLL1RDY, RCC_CR_PLL1RDY, &cr);
-    ok = ok && mem_mmw(RCC_CFGR, RCC_CFGR_SW_PLL1, 0, &cfgr);
+    ok = ok && mem_modify32(RCC_CFGR, RCC_CFGR_SW_MASK, RCC_CFGR_SW_PLL1, &cfgr);
     ok = ok && poll_bits(RCC_CFGR, RCC_CFGR_SWS_MASK, RCC_CFGR_SWS_PLL1, &cfgr);
+    ok = ok && swd_mem_read32(RCC_D1CFGR, &d1cfgr);
+    ok = ok && swd_mem_read32(RCC_PLLCKSELR, &pllckselr);
+    ok = ok && swd_mem_read32(RCC_PLLCFGR, &pllcfgr);
+    ok = ok && swd_mem_read32(RCC_PLL1DIVR, &pll1divr);
     ok = ok && swd_mem_read32(FLASH_ACR, &acr);
 
     if (result) {
         result->clock_ok = ok;
         result->rcc_cr = cr;
         result->rcc_cfgr = cfgr;
+        result->rcc_d1cfgr = d1cfgr;
+        result->rcc_pllckselr = pllckselr;
+        result->rcc_pllcfgr = pllcfgr;
+        result->rcc_pll1divr = pll1divr;
         result->flash_acr = acr;
     }
     return ok;

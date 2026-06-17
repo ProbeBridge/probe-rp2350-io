@@ -432,6 +432,11 @@ bool swd_memap_init(swd_memap_state_t *state)
     return true;
 }
 
+bool swd_memap_recover(void)
+{
+    return swd_recover_debug_port();
+}
+
 bool swd_mem_read32(uint32_t addr, uint32_t *value)
 {
     if (!swd_write_ap(AP_CSW, MEM_AP_CSW_32BIT_NOINC)) {
