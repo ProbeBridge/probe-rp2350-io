@@ -391,7 +391,10 @@ stm32l452_sram_bench_t stm32l452_sram_benchmark(uint32_t swclk_hz, uint32_t base
     return result;
 }
 
-stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz, uint32_t base_addr, uint32_t words)
+stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz,
+                                                      uint32_t flush_hz,
+                                                      uint32_t base_addr,
+                                                      uint32_t words)
 {
     enum { MAX_WORDS = 256 };
     static uint32_t tx[MAX_WORDS];
@@ -412,9 +415,20 @@ stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz, uint32_
     swd_stats_reset();
 
     t0 = get_absolute_time();
-    result.ok = swd_mem_write_block32(base_addr, tx, words);
+    result.ok = swd_mem_write_block32_no_flush(base_addr, tx, words);
     t1 = get_absolute_time();
     result.write_us = (uint32_t)absolute_time_diff_us(t0, t1);
+    if (!result.ok) {
+        result.transfer_errors++;
+        fill_swd_bench_debug(&result);
+        return result;
+    }
+
+    if (flush_hz) {
+        swd_host_set_clock(flush_hz);
+        sleep_us(10);
+    }
+    result.ok = swd_mem_flush_ap_write();
     if (!result.ok) {
         result.transfer_errors++;
     }

@@ -56,7 +56,10 @@ bool stm32l452_halt_core(stm32l452_init_t *result);
 bool stm32l452_reset_halt_core(stm32l452_init_t *result);
 bool stm32l452_init_hsi_pll_80mhz(stm32l452_init_t *result);
 stm32l452_sram_bench_t stm32l452_sram_benchmark(uint32_t swclk_hz, uint32_t base_addr, uint32_t words);
-stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz, uint32_t base_addr, uint32_t words);
+stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz,
+                                                      uint32_t flush_hz,
+                                                      uint32_t base_addr,
+                                                      uint32_t words);
 stm32l452_sram_bench_t stm32l452_sram_read_benchmark(uint32_t swclk_hz,
                                                      uint32_t preload_hz,
                                                      uint32_t base_addr,

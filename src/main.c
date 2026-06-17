@@ -223,7 +223,7 @@ static stm32l452_sram_bench_t run_sram_benchmark_command(swd_run_request_t reque
                                                          uint32_t words)
 {
     if (request.command == HID_CMD_WRITE_BENCH_TEST) {
-        return stm32l452_sram_write_benchmark(hz, base_addr, words);
+        return stm32l452_sram_write_benchmark(hz, request.connect_hz, base_addr, words);
     }
     if (request.command == HID_CMD_READ_BENCH_TEST) {
         return stm32l452_sram_read_benchmark(hz, request.connect_hz, base_addr, words);
@@ -326,6 +326,9 @@ static void run_swd_benchmark(swd_run_request_t request)
            request.command == HID_CMD_READ_BENCH_TEST ? "read-only" : "read-write");
     if (request.command == HID_CMD_READ_BENCH_TEST) {
         printf("read-only preload uses connect clock %lu Hz\n",
+               (unsigned long)request.connect_hz);
+    } else if (request.command == HID_CMD_WRITE_BENCH_TEST) {
+        printf("write-only AP flush uses connect clock %lu Hz after timed burst\n",
                (unsigned long)request.connect_hz);
     }
     printf("DAP TransferBlock max write=%lu words read=%lu words bench=%lu words\n",

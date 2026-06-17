@@ -27,6 +27,8 @@ bool swd_memap_init(swd_memap_state_t *state);
 bool swd_mem_read32(uint32_t addr, uint32_t *value);
 bool swd_mem_write32(uint32_t addr, uint32_t value);
 bool swd_mem_write32_no_flush(uint32_t addr, uint32_t value);
+bool swd_mem_flush_ap_write(void);
 bool swd_mem_write_block32(uint32_t addr, const uint32_t *values, uint32_t word_count);
+bool swd_mem_write_block32_no_flush(uint32_t addr, const uint32_t *values, uint32_t word_count);
 bool swd_mem_read_block32(uint32_t addr, uint32_t *values, uint32_t word_count);
 swd_memap_debug_t swd_memap_debug_get(void);
