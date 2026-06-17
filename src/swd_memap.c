@@ -23,6 +23,7 @@
 #define SWD_RETRY_COUNT 128u
 #define SWD_WRITE_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX
 #define SWD_READ_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
+#define SWD_READ_AP_FAST_CHUNK_MAX 1u
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
@@ -100,6 +101,45 @@ static bool swd_read_dp_checked(uint8_t addr, uint32_t *value)
         return false;
     }
     return true;
+}
+
+static bool swd_power_up_debug(uint32_t *ctrl_out)
+{
+    uint32_t ctrl = 0;
+
+    if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ)) {
+        return false;
+    }
+    for (uint32_t i = 0; i < 1000; i++) {
+        if (!swd_read_dp_checked(DP_CTRL_STAT, &ctrl)) {
+            return false;
+        }
+        if ((ctrl & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK) {
+            if (ctrl_out) {
+                *ctrl_out = ctrl;
+            }
+            return true;
+        }
+    }
+    if (ctrl_out) {
+        *ctrl_out = ctrl;
+    }
+    return false;
+}
+
+static bool swd_recover_debug_port(void)
+{
+    uint32_t ctrl;
+
+    swd_jtag_to_swd();
+    s_select_cache = 0xffffffffu;
+    if (!swd_write_dp_checked(DP_ABORT_REG, DP_ABORT_CLEAR)) {
+        return false;
+    }
+    if (!swd_power_up_debug(&ctrl)) {
+        return false;
+    }
+    return swd_write_dp_checked(DP_SELECT, 0u);
 }
 
 static bool swd_select_ap(uint8_t apsel, uint8_t ap_addr)
@@ -236,6 +276,9 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
         if (chunk > SWD_READ_AP_BURST_MAX) {
             chunk = SWD_READ_AP_BURST_MAX;
         }
+        if (chunk > SWD_READ_AP_FAST_CHUNK_MAX) {
+            chunk = SWD_READ_AP_FAST_CHUNK_MAX;
+        }
         s_debug.read_phase = 1u;
         s_debug.read_index = index;
         s_debug.read_chunk = chunk;
@@ -252,14 +295,31 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
             for (uint32_t i = 1; i < burst.transferred; i++) {
                 values[index + i - 1u] = values[index + i];
             }
+            sleep_us(2);
             uint8_t rdbuff_ack = retry_read_dp(DP_RDBUFF,
                 &values[index + burst.transferred - 1u]);
             s_debug.last_flush_ack = rdbuff_ack;
             s_debug.last_flush_value = values[index + burst.transferred - 1u];
             if (rdbuff_ack != SWD_ACK_OK) {
-                s_debug.read_phase = 3u;
-                s_errors++;
-                return false;
+                s_debug.read_phase = 7u;
+                if (!swd_recover_debug_port()) {
+                    return false;
+                }
+                if (!swd_write_ap(AP_CSW, MEM_AP_CSW_32BIT_INC)) {
+                    return false;
+                }
+                if (!swd_write_ap(AP_TAR, mem_addr + index * 4u)) {
+                    s_debug.read_phase = 4u;
+                    return false;
+                }
+                if (!swd_read_ap(ap_addr, &values[index])) {
+                    s_debug.read_phase = 8u;
+                    return false;
+                }
+                index++;
+                s_debug.read_index = index;
+                wait_count++;
+                continue;
             }
             s_debug.last_ap_value = values[index + burst.transferred - 1u];
             index += burst.transferred;
@@ -278,8 +338,11 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
         s_debug.read_wait_count = wait_count;
 
         sleep_us(5);
-        if (burst.transferred == 0u) {
-            continue;
+        if (!swd_recover_debug_port()) {
+            return false;
+        }
+        if (!swd_write_ap(AP_CSW, MEM_AP_CSW_32BIT_INC)) {
+            return false;
         }
         if (!swd_write_ap(AP_TAR, mem_addr + index * 4u)) {
             s_debug.read_phase = 4u;
@@ -288,6 +351,15 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
         if (!swd_select_ap(0, ap_addr)) {
             s_debug.read_phase = 5u;
             return false;
+        }
+        if (burst.transferred == 0u) {
+            if (!swd_read_ap(ap_addr, &values[index])) {
+                s_debug.read_phase = 8u;
+                return false;
+            }
+            index++;
+            s_debug.read_index = index;
+            continue;
         }
     }
 
@@ -316,26 +388,16 @@ bool swd_memap_init(swd_memap_state_t *state)
     if (!swd_write_dp_checked(DP_ABORT_REG, DP_ABORT_CLEAR)) {
         return false;
     }
-    if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ)) {
-        return false;
-    }
-    for (uint32_t i = 0; i < 1000; i++) {
-        if (!swd_read_dp_checked(DP_CTRL_STAT, &ctrl)) {
-            if (state) {
-                state->transfer_errors = s_errors;
-            }
-            return false;
-        }
+    if (!swd_power_up_debug(&ctrl)) {
         if (state) {
             state->ctrl_stat = ctrl;
             state->transfer_errors = s_errors;
         }
-        if ((ctrl & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK) {
-            break;
-        }
-    }
-    if ((ctrl & DP_POWER_DEBUG_ACK) != DP_POWER_DEBUG_ACK) {
         return false;
+    }
+    if (state) {
+        state->ctrl_stat = ctrl;
+        state->transfer_errors = s_errors;
     }
 
     if (!swd_write_dp_checked(DP_SELECT, 0u)) {
@@ -418,6 +480,9 @@ bool swd_mem_read_block32(uint32_t addr, uint32_t *values, uint32_t word_count)
         return false;
     }
     if (!swd_write_ap(AP_TAR, addr)) {
+        return false;
+    }
+    if (!swd_flush_ap_write()) {
         return false;
     }
     return swd_read_ap_block(AP_DRW, addr, values, word_count);
