@@ -39,8 +39,25 @@ typedef struct {
     uint8_t ack;
 } swd_burst_result_t;
 
+typedef struct {
+    uint32_t requested_hz;
+    uint32_t sys_hz;
+    uint32_t tx_div256;
+    uint32_t rx_div256;
+    uint32_t reqack_div256;
+    uint32_t wdata_div256;
+    uint32_t rtxn_div256;
+    uint32_t tx_hz;
+    uint32_t rx_hz;
+    uint32_t reqack_hz;
+    uint32_t wdata_hz;
+    uint32_t rtxn_hz;
+} swd_clock_info_t;
+
 void swd_host_init(uint32_t swclk_hz);
 void swd_host_set_clock(uint32_t swclk_hz);
+void swd_host_calc_clock_info(uint32_t swclk_hz, swd_clock_info_t *info);
+void swd_host_get_clock_info(swd_clock_info_t *info);
 const char *swd_host_backend_name(void);
 void swd_debug_marker_reset(void);
 void swd_debug_marker_toggle(void);

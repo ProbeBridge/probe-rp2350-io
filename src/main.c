@@ -412,6 +412,47 @@ static void run_ap_diag_test(swd_run_request_t request)
     fflush(stdout);
 }
 
+static uint32_t div_frac_milli(uint32_t div256)
+{
+    return ((div256 & 0xffu) * 1000u + 128u) / 256u;
+}
+
+static void print_div_hz(const char *name, uint32_t cycles, uint32_t div256, uint32_t hz)
+{
+    if (div256 == 0u) {
+        printf(" %s cyc=%lu div=gpio eff=%luHz",
+               name,
+               (unsigned long)cycles,
+               (unsigned long)hz);
+        return;
+    }
+
+    printf(" %s cyc=%lu div=%lu.%03lu eff=%luHz",
+           name,
+           (unsigned long)cycles,
+           (unsigned long)(div256 >> 8),
+           (unsigned long)div_frac_milli(div256),
+           (unsigned long)hz);
+}
+
+static void print_clock_info(const char *label, uint32_t requested_hz)
+{
+    swd_clock_info_t info;
+
+    swd_host_calc_clock_info(requested_hz, &info);
+    printf("swd_clock %s req=%luHz sys=%luHz\n",
+           label,
+           (unsigned long)info.requested_hz,
+           (unsigned long)info.sys_hz);
+    print_div_hz("tx", 4u, info.tx_div256, info.tx_hz);
+    print_div_hz("rx", 4u, info.rx_div256, info.rx_hz);
+    print_div_hz("reqack", 4u, info.reqack_div256, info.reqack_hz);
+    printf("\n");
+    print_div_hz("wdata", 2u, info.wdata_div256, info.wdata_hz);
+    print_div_hz("rtxn", 6u, info.rtxn_div256, info.rtxn_hz);
+    printf("\n");
+}
+
 static void run_swd_benchmark(swd_run_request_t request)
 {
     swd_memap_state_t memap = {0};
@@ -451,6 +492,10 @@ static void run_swd_benchmark(swd_run_request_t request)
            (unsigned long)DEFAULT_SINGLE_WORDS);
 
     swd_host_init(request.connect_hz);
+    print_clock_info("connect", request.connect_hz);
+    if (request.benchmark_hz) {
+        print_clock_info("benchmark", request.benchmark_hz);
+    }
     swd_debug_marker_reset();
     swd_debug_marker_toggle();
 

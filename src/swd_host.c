@@ -21,6 +21,11 @@
 #define SWD_REQACK_PIO_CYCLES 4.0f
 #define SWD_WDATA_PIO_CYCLES 2.0f
 #define SWD_RTXN_PIO_CYCLES 6.0f
+#define SWD_TX_PIO_CYCLES_INT 4u
+#define SWD_RX_PIO_CYCLES_INT 4u
+#define SWD_REQACK_PIO_CYCLES_INT 4u
+#define SWD_WDATA_PIO_CYCLES_INT 2u
+#define SWD_RTXN_PIO_CYCLES_INT 6u
 #define SWD_READ_BURST_DMA_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
 #define SWD_READ_BURST_TIMEOUT_US 2000u
 
@@ -63,6 +68,7 @@ static swd_debug_t s_debug;
 static uint32_t s_gpio_delay_cycles;
 static bool s_reset_ready;
 static bool s_debug_marker_level;
+static swd_clock_info_t s_clock_info;
 static uint32_t s_read_burst_raw[SWD_READ_BURST_DMA_MAX * 2u];
 
 static uint32_t parity32(uint32_t value)
@@ -196,6 +202,30 @@ static inline uint32_t gpio_read_bit(void)
 }
 
 #if !SWD_USE_GPIO_REFERENCE
+static uint32_t pio_div256_from_float(float div)
+{
+    uint32_t div_int;
+    uint8_t div_frac8;
+
+    pio_calculate_clkdiv8_from_float(div, &div_int, &div_frac8);
+    return div_int * 256u + div_frac8;
+}
+
+static uint32_t pio_effective_hz(uint32_t sys_hz, uint32_t cycles, uint32_t div256)
+{
+    if (cycles == 0u || div256 == 0u) {
+        return 0u;
+    }
+    return (uint32_t)(((uint64_t)sys_hz * 256u) / ((uint64_t)cycles * div256));
+}
+
+static float pio_div_for_cycles(uint32_t sys_hz, uint32_t swclk_hz, float cycles)
+{
+    float div = (float)sys_hz / ((float)swclk_hz * cycles);
+
+    return div < 1.0f ? 1.0f : div;
+}
+
 static inline void pio_release_pindirs(uint sm)
 {
     pio_sm_set_pindirs_with_mask(s_pio, sm, 0u, SWCLK_MASK | SWDIO_MASK);
@@ -805,28 +835,23 @@ void swd_host_set_clock(uint32_t swclk_hz)
     uint32_t half_cycles = sys_hz / (swclk_hz * 2u);
 
     s_gpio_delay_cycles = half_cycles > 12u ? half_cycles - 12u : 0u;
+    s_clock_info = (swd_clock_info_t){
+        .requested_hz = swclk_hz,
+        .sys_hz = sys_hz,
+        .tx_hz = swclk_hz,
+        .rx_hz = swclk_hz,
+        .reqack_hz = swclk_hz,
+        .wdata_hz = swclk_hz,
+        .rtxn_hz = swclk_hz,
+    };
 #else
-    float tx_div = (float)sys_hz / ((float)swclk_hz * SWD_TX_PIO_CYCLES);
-    float rx_div = (float)sys_hz / ((float)swclk_hz * SWD_RX_PIO_CYCLES);
-    float reqack_div = (float)sys_hz / ((float)swclk_hz * SWD_REQACK_PIO_CYCLES);
-    float wdata_div = (float)sys_hz / ((float)swclk_hz * SWD_WDATA_PIO_CYCLES);
-    float rtxn_div = (float)sys_hz / ((float)swclk_hz * SWD_RTXN_PIO_CYCLES);
+    float tx_div = pio_div_for_cycles(sys_hz, swclk_hz, SWD_TX_PIO_CYCLES);
+    float rx_div = pio_div_for_cycles(sys_hz, swclk_hz, SWD_RX_PIO_CYCLES);
+    float reqack_div = pio_div_for_cycles(sys_hz, swclk_hz, SWD_REQACK_PIO_CYCLES);
+    float wdata_div = pio_div_for_cycles(sys_hz, swclk_hz, SWD_WDATA_PIO_CYCLES);
+    float rtxn_div = pio_div_for_cycles(sys_hz, swclk_hz, SWD_RTXN_PIO_CYCLES);
 
-    if (tx_div < 1.0f) {
-        tx_div = 1.0f;
-    }
-    if (rx_div < 1.0f) {
-        rx_div = 1.0f;
-    }
-    if (reqack_div < 1.0f) {
-        reqack_div = 1.0f;
-    }
-    if (wdata_div < 1.0f) {
-        wdata_div = 1.0f;
-    }
-    if (rtxn_div < 1.0f) {
-        rtxn_div = 1.0f;
-    }
+    swd_host_calc_clock_info(swclk_hz, &s_clock_info);
 
     if (s_configs_ready) {
         sm_config_set_clkdiv(&s_tx_config, tx_div);
@@ -844,6 +869,56 @@ void swd_host_set_clock(uint32_t swclk_hz)
     pio_sm_set_clkdiv(s_wdata_pio, s_wdata_sm, wdata_div);
     pio_sm_set_clkdiv(s_rtxn_pio, s_rtxn_sm, rtxn_div);
 #endif
+}
+
+void swd_host_calc_clock_info(uint32_t swclk_hz, swd_clock_info_t *info)
+{
+    uint32_t sys_hz = clock_get_hz(clk_sys);
+
+    if (!info) {
+        return;
+    }
+
+#if SWD_USE_GPIO_REFERENCE
+    *info = (swd_clock_info_t){
+        .requested_hz = swclk_hz,
+        .sys_hz = sys_hz,
+        .tx_hz = swclk_hz,
+        .rx_hz = swclk_hz,
+        .reqack_hz = swclk_hz,
+        .wdata_hz = swclk_hz,
+        .rtxn_hz = swclk_hz,
+    };
+#else
+    info->requested_hz = swclk_hz;
+    info->sys_hz = sys_hz;
+    info->tx_div256 = pio_div256_from_float(
+        pio_div_for_cycles(sys_hz, swclk_hz, SWD_TX_PIO_CYCLES));
+    info->rx_div256 = pio_div256_from_float(
+        pio_div_for_cycles(sys_hz, swclk_hz, SWD_RX_PIO_CYCLES));
+    info->reqack_div256 = pio_div256_from_float(
+        pio_div_for_cycles(sys_hz, swclk_hz, SWD_REQACK_PIO_CYCLES));
+    info->wdata_div256 = pio_div256_from_float(
+        pio_div_for_cycles(sys_hz, swclk_hz, SWD_WDATA_PIO_CYCLES));
+    info->rtxn_div256 = pio_div256_from_float(
+        pio_div_for_cycles(sys_hz, swclk_hz, SWD_RTXN_PIO_CYCLES));
+    info->tx_hz = pio_effective_hz(sys_hz, SWD_TX_PIO_CYCLES_INT, info->tx_div256);
+    info->rx_hz = pio_effective_hz(sys_hz, SWD_RX_PIO_CYCLES_INT, info->rx_div256);
+    info->reqack_hz = pio_effective_hz(sys_hz, SWD_REQACK_PIO_CYCLES_INT,
+        info->reqack_div256);
+    info->wdata_hz = pio_effective_hz(sys_hz, SWD_WDATA_PIO_CYCLES_INT,
+        info->wdata_div256);
+    info->rtxn_hz = pio_effective_hz(sys_hz, SWD_RTXN_PIO_CYCLES_INT,
+        info->rtxn_div256);
+#endif
+}
+
+void swd_host_get_clock_info(swd_clock_info_t *info)
+{
+    if (!info) {
+        return;
+    }
+    *info = s_clock_info;
 }
 
 const char *swd_host_backend_name(void)
