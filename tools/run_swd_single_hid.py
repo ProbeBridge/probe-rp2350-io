@@ -19,10 +19,12 @@ MAGIC = b"PICOBOOT"
 CMD_START_TEST = 0x20
 CMD_WRITE_BENCH_TEST = 0x23
 CMD_READ_BENCH_TEST = 0x24
+CMD_AP_DIAG_TEST = 0x25
 CMD_BY_MODE = {
     "rw": CMD_START_TEST,
     "write": CMD_WRITE_BENCH_TEST,
     "read": CMD_READ_BENCH_TEST,
+    "diag": CMD_AP_DIAG_TEST,
 }
 TARGET_BY_NAME = {
     "auto": 0,
@@ -51,6 +53,13 @@ def parse_frequency(text: str) -> int:
     if hz <= 0 or hz > 100_000_000:
         raise argparse.ArgumentTypeError("SWD frequency must be 1 Hz..100 MHz")
     return hz
+
+
+def parse_u32(text: str) -> int:
+    value = int(text.strip().replace("_", ""), 0)
+    if value < 0 or value > 0xFFFFFFFF:
+        raise argparse.ArgumentTypeError("value must fit in uint32")
+    return value
 
 
 def find_serial_port(vid: int, pid: int) -> str | None:
@@ -170,11 +179,13 @@ def main() -> int:
     parser.add_argument("--connect-freq", type=parse_frequency, default=parse_frequency("1MHz"),
                         help="SWD frequency used for reset-halt and target init before the benchmark.")
     parser.add_argument("--mode", choices=sorted(CMD_BY_MODE), default="rw",
-                        help="Benchmark mode: rw keeps the legacy write+read+verify flow; write and read run isolated bursts.")
+                        help="Mode: rw keeps the legacy flow; write/read run isolated bursts; diag runs the AP transaction diagnostic.")
     parser.add_argument("--target", choices=sorted(TARGET_BY_NAME), default="h750",
                         help="Target profile sent to firmware. Default: h750.")
     parser.add_argument("--direct-connect", action="store_true",
                         help="Use --swd-freq for the initial reset-halt/init phase too.")
+    parser.add_argument("--tar-addr", type=parse_u32, default=0xE000ED00,
+                        help="For --mode diag, AP TAR address to write. Default: CPUID 0xE000ED00.")
     parser.add_argument("--flash", action="store_true", help="Build and USB-flash before running. Default: do not flash.")
     parser.add_argument("--debug-marker", action="store_true", help="With --flash, build firmware that drives IO16/CH15 around PIO SWD phases.")
     parser.add_argument("--timeout", type=float, default=20.0)
@@ -188,8 +199,10 @@ def main() -> int:
 
     port = wait_serial_port(VID, PID_RP2350, args.port_timeout)
     output = project_dir / args.output if args.output else None
-    connect_hz = args.swd_freq if args.direct_connect else args.connect_freq
     command = CMD_BY_MODE[args.mode]
+    connect_hz = args.tar_addr if command == CMD_AP_DIAG_TEST else (
+        args.swd_freq if args.direct_connect else args.connect_freq
+    )
     return read_log(port, command, args.mode, args.target, args.swd_freq, connect_hz, args.timeout, output)
 
 

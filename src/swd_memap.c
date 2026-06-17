@@ -28,10 +28,46 @@
 #define SWD_POWERUP_ATTEMPTS 2u
 #define SWD_POWERUP_POLL_COUNT 64u
 #define SWD_MEMAP_INIT_ATTEMPTS 3u
+#define SWD_AP_IDR_STM32L452 0x24770011u
+#define SWD_AP_IDR_STM32H750 0x84770001u
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
 static swd_memap_debug_t s_debug;
+
+static swd_memap_diag_step_t *diag_next_step(swd_memap_diag_t *diag, const char *name)
+{
+    swd_memap_diag_step_t *step;
+
+    if (!diag || diag->step_count >= (sizeof(diag->steps) / sizeof(diag->steps[0]))) {
+        return NULL;
+    }
+    step = &diag->steps[diag->step_count++];
+    *step = (swd_memap_diag_step_t){0};
+    step->name = name;
+    return step;
+}
+
+static void diag_capture_swd(swd_memap_diag_step_t *step, uint8_t ack, uint32_t value, bool ok)
+{
+    swd_debug_t swd = swd_debug_get();
+
+    if (!step) {
+        return;
+    }
+    step->ok = ok ? 1u : 0u;
+    step->ack = ack;
+    step->ap_ack = s_debug.last_ap_ack;
+    step->value = value;
+    step->swd_data = swd.data;
+    step->swd_parity = swd.parity;
+    step->swd_expected_parity = swd.expected_parity;
+}
+
+static bool swd_known_mem_ap_idr(uint32_t value)
+{
+    return value == SWD_AP_IDR_STM32L452 || value == SWD_AP_IDR_STM32H750;
+}
 
 static uint8_t retry_write_dp(uint8_t addr, uint32_t value)
 {
@@ -481,6 +517,89 @@ bool swd_memap_init(swd_memap_state_t *state)
 bool swd_memap_recover(void)
 {
     return swd_recover_debug_port();
+}
+
+void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_diag_t *diag)
+{
+    swd_memap_diag_step_t *step;
+    uint8_t ack;
+    uint32_t value = 0;
+
+    if (!diag) {
+        return;
+    }
+    *diag = (swd_memap_diag_t){
+        .swclk_hz = swclk_hz,
+        .tar_addr = tar_addr,
+    };
+    s_select_cache = 0xffffffffu;
+    s_errors = 0;
+    s_debug = (swd_memap_debug_t){0};
+
+    swd_host_set_clock(swclk_hz);
+    swd_jtag_to_swd();
+
+    step = diag_next_step(diag, "DP_IDCODE");
+    ack = retry_read_dp(DP_ABORT_REG, &value);
+    diag_capture_swd(step, ack, value, ack == SWD_ACK_OK);
+    if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    step = diag_next_step(diag, "DP_ABORT_1F");
+    ack = retry_write_dp(DP_ABORT_REG, DP_ABORT_CLEAR);
+    diag_capture_swd(step, ack, DP_ABORT_CLEAR, ack == SWD_ACK_OK);
+    if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    step = diag_next_step(diag, "DP_CTRL_WRITE");
+    ack = retry_write_dp(DP_CTRL_STAT, DP_POWER_REQ);
+    diag_capture_swd(step, ack, DP_POWER_REQ, ack == SWD_ACK_OK);
+    if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    step = diag_next_step(diag, "DP_CTRL_READ");
+    ack = retry_read_dp(DP_CTRL_STAT, &value);
+    diag_capture_swd(step, ack, value,
+                     ack == SWD_ACK_OK && (value & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK);
+    if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    step = diag_next_step(diag, "DP_SELECT_0");
+    ack = retry_write_dp(DP_SELECT, 0u);
+    s_select_cache = ack == SWD_ACK_OK ? 0u : 0xffffffffu;
+    diag_capture_swd(step, ack, 0u, ack == SWD_ACK_OK);
+    if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    step = diag_next_step(diag, "AP_IDR");
+    value = 0;
+    if (swd_read_ap(AP_IDR, &value)) {
+        diag_capture_swd(step, SWD_ACK_OK, value, swd_known_mem_ap_idr(value));
+    } else {
+        diag_capture_swd(step, s_debug.last_ap_ack, value, false);
+        return;
+    }
+
+    step = diag_next_step(diag, "AP_CSW_NOINC");
+    if (swd_write_ap(AP_CSW, MEM_AP_CSW_32BIT_NOINC)) {
+        diag_capture_swd(step, SWD_ACK_OK, MEM_AP_CSW_32BIT_NOINC, true);
+    } else {
+        diag_capture_swd(step, s_debug.last_ap_ack, MEM_AP_CSW_32BIT_NOINC, false);
+        return;
+    }
+
+    step = diag_next_step(diag, "AP_TAR");
+    if (swd_write_ap(AP_TAR, tar_addr)) {
+        diag_capture_swd(step, SWD_ACK_OK, tar_addr, true);
+    } else {
+        diag_capture_swd(step, s_debug.last_ap_ack, tar_addr, false);
+        return;
+    }
 }
 
 bool swd_mem_read32(uint32_t addr, uint32_t *value)

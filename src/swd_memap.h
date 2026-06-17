@@ -23,8 +23,27 @@ typedef struct {
     uint32_t read_phase;
 } swd_memap_debug_t;
 
+typedef struct {
+    const char *name;
+    uint8_t ok;
+    uint8_t ack;
+    uint8_t ap_ack;
+    uint32_t value;
+    uint32_t swd_data;
+    uint32_t swd_parity;
+    uint32_t swd_expected_parity;
+} swd_memap_diag_step_t;
+
+typedef struct {
+    uint32_t swclk_hz;
+    uint32_t tar_addr;
+    uint32_t step_count;
+    swd_memap_diag_step_t steps[10];
+} swd_memap_diag_t;
+
 bool swd_memap_init(swd_memap_state_t *state);
 bool swd_memap_recover(void);
+void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_diag_t *diag);
 bool swd_mem_read32(uint32_t addr, uint32_t *value);
 bool swd_mem_write32(uint32_t addr, uint32_t value);
 bool swd_mem_write32_no_flush(uint32_t addr, uint32_t value);

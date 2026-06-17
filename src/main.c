@@ -39,6 +39,7 @@ typedef struct {
 #define HID_CMD_FAKE_ACK_WRITE_TEST 0x22u
 #define HID_CMD_WRITE_BENCH_TEST 0x23u
 #define HID_CMD_READ_BENCH_TEST 0x24u
+#define HID_CMD_AP_DIAG_TEST 0x25u
 #define SWD_CONNECT_HZ (1000u * 1000u)
 #define SWD_TURNAROUND_TEST_HZ (1000u * 1000u)
 #define SWD_TURNAROUND_TEST_REPEAT 16u
@@ -225,12 +226,13 @@ static swd_run_request_t wait_for_start_command(void)
 {
     uint8_t report[64];
 
-    printf("\nREADY: open CDC, then send HID command 0x%02x RW bench, 0x%02x write bench, 0x%02x read bench, 0x%02x turnaround selftest, or 0x%02x fake ACK write selftest\n",
+    printf("\nREADY: open CDC, then send HID command 0x%02x RW bench, 0x%02x write bench, 0x%02x read bench, 0x%02x turnaround selftest, 0x%02x fake ACK write selftest, or 0x%02x AP diag\n",
            HID_CMD_START_TEST,
            HID_CMD_WRITE_BENCH_TEST,
            HID_CMD_READ_BENCH_TEST,
            HID_CMD_TURNAROUND_TEST,
-           HID_CMD_FAKE_ACK_WRITE_TEST);
+           HID_CMD_FAKE_ACK_WRITE_TEST,
+           HID_CMD_AP_DIAG_TEST);
     fflush(stdout);
 
     while (true) {
@@ -238,12 +240,20 @@ static swd_run_request_t wait_for_start_command(void)
         uint8_t command = report_size ? report[0] : 0;
         if (is_benchmark_command(command) ||
             command == HID_CMD_TURNAROUND_TEST ||
-            command == HID_CMD_FAKE_ACK_WRITE_TEST) {
+            command == HID_CMD_FAKE_ACK_WRITE_TEST ||
+            command == HID_CMD_AP_DIAG_TEST) {
             uint32_t swd_hz = report_size >= 5 ? read_le32(&report[1]) : 0u;
             uint32_t connect_hz = report_size >= 9 ? read_le32(&report[5]) : 0u;
             uint8_t target_id = report_size >= 10 ? report[9] : SWD_TARGET_AUTO;
 
-            if (is_benchmark_command(command)) {
+            if (command == HID_CMD_AP_DIAG_TEST) {
+                if (!swd_hz) {
+                    swd_hz = SWD_CONNECT_HZ;
+                }
+                if (!connect_hz) {
+                    connect_hz = 0xe000ed00u;
+                }
+            } else if (is_benchmark_command(command)) {
                 if (!connect_hz) {
                     connect_hz = SWD_CONNECT_HZ;
                 }
@@ -353,6 +363,52 @@ static void run_turnaround_selftest(swd_run_request_t request)
            ack == 0u ? "released" : "not-low");
     printf("\nDone. Send HID command 0x%02x to repeat turnaround selftest.\n",
            HID_CMD_TURNAROUND_TEST);
+    fflush(stdout);
+}
+
+static void run_ap_diag_test(swd_run_request_t request)
+{
+    uint32_t hz = request.benchmark_hz ? request.benchmark_hz : request.connect_hz;
+    uint32_t tar_addr = request.connect_hz ? request.connect_hz : 0xe000ed00u;
+    swd_memap_diag_t diag = {0};
+
+    printf("\nHB RP2350 SWD AP transaction diagnostic\n");
+    printf("SWDIO=IO%u SWCLK=IO%u backend=%s clk_sys=%lu Hz\n",
+           SWDIO_PIN,
+           SWCLK_PIN,
+           swd_host_backend_name(),
+           (unsigned long)clock_get_hz(clk_sys));
+    printf("diag_hz=%lu tar_addr=0x%08lx\n",
+           (unsigned long)hz,
+           (unsigned long)tar_addr);
+
+    swd_host_init(hz);
+    swd_memap_diag_ap_sequence(hz, tar_addr, &diag);
+
+    for (uint32_t i = 0; i < diag.step_count; i++) {
+        const swd_memap_diag_step_t *step = &diag.steps[i];
+        printf("diag[%lu] %-14s ok=%u ack=0x%02x ap_ack=0x%02x value=0x%08lx swd_data=0x%08lx parity=%lu/%lu\n",
+               (unsigned long)i,
+               step->name,
+               step->ok,
+               step->ack,
+               step->ap_ack,
+               (unsigned long)step->value,
+               (unsigned long)step->swd_data,
+               (unsigned long)step->swd_parity,
+               (unsigned long)step->swd_expected_parity);
+    }
+    {
+        swd_stats_t stats = swd_stats_get();
+        printf("diag_stats ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu\n",
+               (unsigned long)stats.ack_ok,
+               (unsigned long)stats.ack_wait,
+               (unsigned long)stats.ack_fault,
+               (unsigned long)stats.ack_protocol,
+               (unsigned long)stats.parity_errors);
+    }
+    printf("\nDone. Send HID command 0x%02x to repeat AP diag.\n",
+           HID_CMD_AP_DIAG_TEST);
     fflush(stdout);
 }
 
@@ -535,6 +591,8 @@ int main(void)
             run_turnaround_selftest(request);
         } else if (request.command == HID_CMD_FAKE_ACK_WRITE_TEST) {
             run_fake_ack_write_selftest(request);
+        } else if (request.command == HID_CMD_AP_DIAG_TEST) {
+            run_ap_diag_test(request);
         } else {
             run_swd_benchmark(request);
         }
