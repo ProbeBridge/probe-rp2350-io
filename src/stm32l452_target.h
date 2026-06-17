@@ -18,6 +18,7 @@ typedef struct {
     uint32_t rcc_csr_before_reset;
     uint32_t rcc_csr_after_reset;
     uint32_t reset_method;
+    uint32_t dbgmcu_idcode;
     uint32_t dbgmcu_cr;
     uint32_t dbgmcu_apb1_fz;
     uint32_t rcc_cr;

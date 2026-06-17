@@ -17,6 +17,7 @@ add_executable(rp2350_swd_bench
     src/main.c
     src/swd_host.c
     src/swd_memap.c
+    src/stm32h750_target.c
     src/stm32l452_target.c
     ${USB_HID_BOOT_DIR}/usb_hid_boot.c
     ${USB_HID_BOOT_DIR}/usb_descriptors.c

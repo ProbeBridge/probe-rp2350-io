@@ -2,10 +2,15 @@
 
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
+#include "stm32h750_target.h"
 #include "stm32l452_target.h"
 #include "swd_host.h"
 #include "swd_memap.h"
 #include "usb_hid_boot.h"
+
+#define SWD_TARGET_AUTO 0u
+#define SWD_TARGET_L452 1u
+#define SWD_TARGET_H750 2u
 
 typedef struct {
     uint32_t hz;
@@ -14,10 +19,20 @@ typedef struct {
 
 typedef struct {
     uint8_t command;
+    uint8_t target_id;
     uint32_t benchmark_hz;
     uint32_t connect_hz;
     uint32_t repeat_count;
 } swd_run_request_t;
+
+typedef struct {
+    uint8_t id;
+    const char *name;
+    const char *clock_name;
+    uint32_t sram_base;
+    bool (*reset_halt)(stm32l452_init_t *result);
+    bool (*init_clock)(stm32l452_init_t *result);
+} target_profile_t;
 
 #define HID_CMD_START_TEST 0x20u
 #define HID_CMD_TURNAROUND_TEST 0x21u
@@ -52,12 +67,38 @@ static const bench_point_t bench_points[] = {
     {50000u * 1000u, SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX},
 };
 
+static const target_profile_t target_l452 = {
+    .id = SWD_TARGET_L452,
+    .name = "STM32L452RE",
+    .clock_name = "HSI16->PLL 80MHz",
+    .sram_base = 0x20001000u,
+    .reset_halt = stm32l452_reset_halt_core,
+    .init_clock = stm32l452_init_hsi_pll_80mhz,
+};
+
+static const target_profile_t target_h750 = {
+    .id = SWD_TARGET_H750,
+    .name = "STM32H750VBT6",
+    .clock_name = "HSI64->PLL1 192MHz",
+    .sram_base = STM32H750_AXI_SRAM_BASE,
+    .reset_halt = stm32h750_reset_halt_core,
+    .init_clock = stm32h750_init_hsi_pll_192mhz,
+};
+
 static double kib_per_second(uint32_t bytes, uint32_t usec)
 {
     if (!usec) {
         return 0.0;
     }
     return ((double)bytes * 1000000.0) / ((double)usec * 1024.0);
+}
+
+static const target_profile_t *select_target_profile(uint8_t target_id)
+{
+    if (target_id == SWD_TARGET_L452) {
+        return &target_l452;
+    }
+    return &target_h750;
 }
 
 static uint32_t read_le32(const uint8_t *data)
@@ -154,6 +195,25 @@ static void print_mem_write_read(const char *name, uint32_t addr, uint32_t value
            debug.ack);
 }
 
+static void print_target_probe_reads(const target_profile_t *target, uint32_t sram_base)
+{
+    if (target->id == SWD_TARGET_H750) {
+        print_mem_read("DBGMCU_ID", 0x5c001000u);
+        print_mem_read("CPUID", 0xe000ed00u);
+        print_mem_read("DHCSR", 0xe000edf0u);
+        print_mem_read("FLASH_ACR", 0x52002000u);
+        print_mem_read("RCC_CR", 0x58024400u);
+        print_mem_read("RCC_CFGR", 0x58024410u);
+    } else {
+        print_mem_read("DBGMCU", 0xe0042000u);
+        print_mem_read("CPUID", 0xe000ed00u);
+        print_mem_read("DHCSR", 0xe000edf0u);
+        print_mem_read("FLASH_OPTR", 0x40022020u);
+        print_mem_read("FLASH_SR", 0x40022010u);
+    }
+    print_mem_read("SRAM", sram_base);
+}
+
 static bool is_benchmark_command(uint8_t command)
 {
     return command == HID_CMD_START_TEST ||
@@ -181,6 +241,7 @@ static swd_run_request_t wait_for_start_command(void)
             command == HID_CMD_FAKE_ACK_WRITE_TEST) {
             uint32_t swd_hz = report_size >= 5 ? read_le32(&report[1]) : 0u;
             uint32_t connect_hz = report_size >= 9 ? read_le32(&report[5]) : 0u;
+            uint8_t target_id = report_size >= 10 ? report[9] : SWD_TARGET_AUTO;
 
             if (is_benchmark_command(command)) {
                 if (!connect_hz) {
@@ -197,13 +258,15 @@ static swd_run_request_t wait_for_start_command(void)
                 }
             }
 
-            printf("START: HID command 0x%02x received swd_hz=%lu arg=%lu\n",
+            printf("START: HID command 0x%02x received swd_hz=%lu arg=%lu target=%u\n",
                    command,
                    (unsigned long)swd_hz,
-                   (unsigned long)connect_hz);
+                   (unsigned long)connect_hz,
+                   target_id);
             fflush(stdout);
             return (swd_run_request_t){
                 .command = command,
+                .target_id = target_id,
                 .benchmark_hz = swd_hz,
                 .connect_hz = connect_hz,
                 .repeat_count = connect_hz,
@@ -297,9 +360,10 @@ static void run_swd_benchmark(swd_run_request_t request)
 {
     swd_memap_state_t memap = {0};
     stm32l452_init_t target = {0};
-    const uint32_t sram_base = 0x20001000u;
+    const target_profile_t *profile = select_target_profile(request.target_id);
+    const uint32_t sram_base = profile->sram_base;
 
-    printf("\nHB RP2350 STM32L452RE SWD SRAM benchmark\n");
+    printf("\nHB RP2350 %s SWD SRAM benchmark\n", profile->name);
     printf("SWDIO=IO%u SWCLK=IO%u NRST_PP=IO%u NRST_PULL=IO%u backend=%s clk_sys=%lu Hz\n",
            SWDIO_PIN,
            SWCLK_PIN,
@@ -310,6 +374,11 @@ static void run_swd_benchmark(swd_run_request_t request)
     printf("SWD connect=%lu Hz benchmark=%lu Hz\n",
            (unsigned long)request.connect_hz,
            (unsigned long)request.benchmark_hz);
+    printf("target=%s target_id=%u sram_base=0x%08lx clock_init=%s\n",
+           profile->name,
+           profile->id,
+           (unsigned long)sram_base,
+           profile->clock_name);
     printf("benchmark mode=%s\n",
            request.command == HID_CMD_WRITE_BENCH_TEST ? "write-only" :
            request.command == HID_CMD_READ_BENCH_TEST ? "read-only" : "read-write");
@@ -327,12 +396,13 @@ static void run_swd_benchmark(swd_run_request_t request)
 
     swd_host_init(request.connect_hz);
 
-    if (!stm32l452_reset_halt_core(&target)) {
+    if (!profile->reset_halt(&target)) {
         swd_debug_t debug = swd_debug_get();
         swd_stats_t stats = swd_stats_get();
-        printf("reset-halt failed method=%lu cpuid=0x%08lx dbgmcu_cr=0x%08lx dbgmcu_apb1_fz=0x%08lx dhcsr_before=0x%08lx dhcsr_debugen=0x%08lx dhcsr_after_reset=0x%08lx demcr=0x%08lx demcr_post=0x%08lx aircr=0x%08lx dfsr=0x%08lx rcc_csr_before=0x%08lx rcc_csr_after=0x%08lx\n",
+        printf("reset-halt failed method=%lu cpuid=0x%08lx dbgmcu_id=0x%08lx dbgmcu_cr=0x%08lx dbgmcu_apb1_fz=0x%08lx dhcsr_before=0x%08lx dhcsr_debugen=0x%08lx dhcsr_after_reset=0x%08lx demcr=0x%08lx demcr_post=0x%08lx aircr=0x%08lx dfsr=0x%08lx rcc_csr_before=0x%08lx rcc_csr_after=0x%08lx\n",
                (unsigned long)target.reset_method,
                (unsigned long)target.cpuid,
+               (unsigned long)target.dbgmcu_idcode,
                (unsigned long)target.dbgmcu_cr,
                (unsigned long)target.dbgmcu_apb1_fz,
                (unsigned long)target.dhcsr_before,
@@ -357,9 +427,10 @@ static void run_swd_benchmark(swd_run_request_t request)
                (unsigned long)stats.parity_errors);
         goto done;
     }
-    printf("reset-halt ok method=%lu cpuid=0x%08lx dhcsr=0x%08lx demcr=0x%08lx demcr_post=0x%08lx aircr=0x%08lx dfsr=0x%08lx rcc_csr_before=0x%08lx rcc_csr_after=0x%08lx\n",
+    printf("reset-halt ok method=%lu cpuid=0x%08lx dbgmcu_id=0x%08lx dhcsr=0x%08lx demcr=0x%08lx demcr_post=0x%08lx aircr=0x%08lx dfsr=0x%08lx rcc_csr_before=0x%08lx rcc_csr_after=0x%08lx\n",
            (unsigned long)target.reset_method,
            (unsigned long)target.cpuid,
+           (unsigned long)target.dbgmcu_idcode,
            (unsigned long)target.dhcsr_halt,
            (unsigned long)target.demcr,
            (unsigned long)target.demcr_after_reset,
@@ -389,24 +460,20 @@ static void run_swd_benchmark(swd_run_request_t request)
            (unsigned long)memap.ctrl_stat,
            (unsigned long)memap.transfer_errors);
 
-    print_mem_read("DBGMCU", 0xe0042000u);
-    print_mem_read("CPUID", 0xe000ed00u);
-    print_mem_read("DHCSR", 0xe000edf0u);
-    print_mem_read("FLASH_OPTR", 0x40022020u);
-    print_mem_read("FLASH_SR", 0x40022010u);
-    print_mem_read("SRAM", sram_base);
+    print_target_probe_reads(profile, sram_base);
     print_mem_write_read("SRAM", sram_base, 0x12345678u);
 
     print_mem_write_read("SRAM-halt", sram_base, 0x89abcdefu);
 
-    if (!stm32l452_init_hsi_pll_80mhz(&target)) {
+    if (!profile->init_clock(&target)) {
         printf("clock init failed rcc_cr=0x%08lx rcc_cfgr=0x%08lx flash_acr=0x%08lx\n",
                (unsigned long)target.rcc_cr,
                (unsigned long)target.rcc_cfgr,
                (unsigned long)target.flash_acr);
         goto done;
     }
-    printf("clock ok HSI16->PLL 80MHz rcc_cr=0x%08lx rcc_cfgr=0x%08lx flash_acr=0x%08lx\n",
+    printf("clock ok %s rcc_cr=0x%08lx rcc_cfgr=0x%08lx flash_acr=0x%08lx\n",
+           profile->clock_name,
            (unsigned long)target.rcc_cr,
            (unsigned long)target.rcc_cfgr,
            (unsigned long)target.flash_acr);
