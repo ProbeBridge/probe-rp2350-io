@@ -1026,7 +1026,7 @@ uint8_t swd_fake_ack_write_selftest(uint32_t swclk_hz,
 void swd_line_reset(void)
 {
     swd_tx_bits(0xffffffffu, 32u);
-    swd_tx_bits(0x0007ffffu, 19u);
+    swd_tx_bits(0xffffffffu, 32u);
 }
 
 void swd_jtag_to_swd(void)
