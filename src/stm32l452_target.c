@@ -482,12 +482,23 @@ stm32l452_sram_bench_t stm32l452_sram_read_benchmark(uint32_t swclk_hz,
         return result;
     }
 
+    if (preload_hz) {
+        swd_host_set_clock(preload_hz);
+        sleep_us(10);
+    }
+    result.ok = swd_mem_read_block32_setup(base_addr);
+    if (!result.ok) {
+        result.transfer_errors++;
+        fill_swd_bench_debug(&result);
+        return result;
+    }
+
     swd_host_set_clock(swclk_hz);
     sleep_ms(2);
     swd_stats_reset();
 
     t0 = get_absolute_time();
-    result.ok = swd_mem_read_block32(base_addr, rx, words);
+    result.ok = swd_mem_read_block32_data(base_addr, rx, words);
     t1 = get_absolute_time();
     result.read_us = (uint32_t)absolute_time_diff_us(t0, t1);
     if (!result.ok) {

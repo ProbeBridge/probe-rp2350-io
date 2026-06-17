@@ -325,7 +325,7 @@ static void run_swd_benchmark(swd_run_request_t request)
            request.command == HID_CMD_WRITE_BENCH_TEST ? "write-only" :
            request.command == HID_CMD_READ_BENCH_TEST ? "read-only" : "read-write");
     if (request.command == HID_CMD_READ_BENCH_TEST) {
-        printf("read-only preload uses connect clock %lu Hz\n",
+        printf("read-only preload and CSW/TAR setup use connect clock %lu Hz outside timed burst\n",
                (unsigned long)request.connect_hz);
     } else if (request.command == HID_CMD_WRITE_BENCH_TEST) {
         printf("write-only CSW/TAR setup and AP flush use connect clock %lu Hz outside timed burst\n",

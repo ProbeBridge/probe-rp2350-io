@@ -33,4 +33,6 @@ bool swd_mem_write_block32_no_flush(uint32_t addr, const uint32_t *values, uint3
 bool swd_mem_write_block32_setup(uint32_t addr);
 bool swd_mem_write_block32_data_no_flush(uint32_t addr, const uint32_t *values, uint32_t word_count);
 bool swd_mem_read_block32(uint32_t addr, uint32_t *values, uint32_t word_count);
+bool swd_mem_read_block32_setup(uint32_t addr);
+bool swd_mem_read_block32_data(uint32_t addr, uint32_t *values, uint32_t word_count);
 swd_memap_debug_t swd_memap_debug_get(void);
