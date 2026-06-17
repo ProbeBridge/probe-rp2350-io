@@ -3,6 +3,7 @@ param(
     [ValidateSet("auto", "rp2040", "rp2350-arm-s", "rp2350-riscv")]
     [string]$Uf2Family = "auto",
     [switch]$DebugMarker,
+    [switch]$Read5Cyc,
     [switch]$NoVsEnv
 )
 
@@ -50,6 +51,7 @@ if (-not $NoVsEnv -and -not $env:VSCMD_VER) {
             "-Board", "`"$Board`"",
             "-Uf2Family", "`"$Uf2Family`"",
             $(if ($DebugMarker) { "-DebugMarker" } else { "" }),
+            $(if ($Read5Cyc) { "-Read5Cyc" } else { "" }),
             "-NoVsEnv"
         ) | Where-Object { $_ }
         $argsLine = $argsLine -join " "
@@ -71,7 +73,8 @@ if ($Uf2Family -eq "auto") {
 }
 
 $debugMarkerValue = if ($DebugMarker) { "ON" } else { "OFF" }
-Invoke-Checked @("cmake", "-S", $root, "-B", $buildDir, "-G", "Ninja", "-DPICO_SDK_PATH=$sdkRoot", "-DPICO_BOARD=$Board", "-DPICO_NO_PICOTOOL=1", "-DSWD_DEBUG_MARKER=$debugMarkerValue")
+$read5CycValue = if ($Read5Cyc) { "ON" } else { "OFF" }
+Invoke-Checked @("cmake", "-S", $root, "-B", $buildDir, "-G", "Ninja", "-DPICO_SDK_PATH=$sdkRoot", "-DPICO_BOARD=$Board", "-DPICO_NO_PICOTOOL=1", "-DSWD_DEBUG_MARKER=$debugMarkerValue", "-DSWD_READ_TXN_5CYC=$read5CycValue")
 Invoke-Checked @("cmake", "--build", $buildDir)
 Invoke-Checked @("python", $uf2Tool, "--family", $Uf2Family, "$buildDir/$target.bin", "$buildDir/$target.uf2")
 

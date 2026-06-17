@@ -10,6 +10,7 @@ project(rp2350_swd_bench C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 option(SWD_DEBUG_MARKER "Drive IO16 high around request+turnaround+ACK for LA debug" OFF)
+option(SWD_READ_TXN_5CYC "Use 5-cycle SWD read transaction PIO program" OFF)
 
 pico_sdk_init()
 
@@ -50,6 +51,12 @@ if(SWD_DEBUG_MARKER)
     target_compile_definitions(rp2350_swd_bench PRIVATE SWD_DEBUG_MARKER=1)
 else()
     target_compile_definitions(rp2350_swd_bench PRIVATE SWD_DEBUG_MARKER=0)
+endif()
+
+if(SWD_READ_TXN_5CYC)
+    target_compile_definitions(rp2350_swd_bench PRIVATE SWD_READ_TXN_5CYC=1)
+else()
+    target_compile_definitions(rp2350_swd_bench PRIVATE SWD_READ_TXN_5CYC=0)
 endif()
 
 pico_enable_stdio_usb(rp2350_swd_bench 1)

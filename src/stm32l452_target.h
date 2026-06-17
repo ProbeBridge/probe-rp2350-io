@@ -46,6 +46,9 @@ typedef struct {
     uint32_t write_us;
     uint32_t read_us;
     uint32_t verify_errors;
+    uint32_t first_bad_index;
+    uint32_t first_bad_expected;
+    uint32_t first_bad_actual;
     uint32_t transfer_errors;
     uint32_t ack_ok;
     uint32_t ack_wait;

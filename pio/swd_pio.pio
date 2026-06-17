@@ -201,3 +201,48 @@ error_push:
     irq 1           side 1
 error_loop:
     jmp error_loop  side 1
+
+.program swd_read_txn_5cyc
+.side_set 1
+
+.wrap_target
+    pull block      side 1
+    set pindirs, 1  side 1
+    set x, 7        side 1
+txloop5:
+    out pins, 1     side 0 [1]
+    jmp x-- txloop5 side 1 [2]
+    set pindirs, 0  side 1
+    nop             side 0
+    nop             side 1 [1]
+    nop             side 0 [1]
+    jmp pin ack0_ok5 side 0
+    set x, 1        side 1
+    jmp error_sample5 side 1
+ack0_ok5:
+    nop             side 1 [1]
+    nop             side 0 [1]
+    jmp pin error_push5 side 0
+    nop             side 1 [1]
+    nop             side 0 [1]
+    jmp pin error_push5 side 0
+    set x, 31       side 1 [1]
+datloop5:
+    nop             side 0 [1]
+    in pins, 1      side 0
+    jmp x-- datloop5 side 1 [1]
+    push block      side 1
+    mov isr, null   side 0 [1]
+    in pins, 1      side 0
+    nop             side 1 [1]
+    push block      side 0 [1]
+.wrap
+
+error_sample5:
+    in pins, 1      side 0 [1]
+    jmp x-- error_sample5 side 1 [1]
+error_push5:
+    push block      side 1
+    irq 1           side 1
+error_loop5:
+    jmp error_loop5 side 1

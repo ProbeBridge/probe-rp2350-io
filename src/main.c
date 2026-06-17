@@ -127,7 +127,7 @@ static void print_bench_result(stm32l452_sram_bench_t r)
     uint32_t bytes = r.words * 4u;
     swd_memap_debug_t mem_debug = swd_memap_debug_get();
 
-    printf("%lu Hz (%.3f MHz) mode=%s: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
+    printf("%lu Hz (%.3f MHz) mode=%s: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu bad_i=%lu bad_exp=0x%08lx bad_got=0x%08lx xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
            (unsigned long)r.swclk_hz,
            (double)r.swclk_hz / 1000000.0,
            bench_mode_name(r.mode),
@@ -138,6 +138,9 @@ static void print_bench_result(stm32l452_sram_bench_t r)
            (unsigned long)r.read_us,
            kib_per_second(bytes, r.read_us),
            (unsigned long)r.verify_errors,
+           (unsigned long)r.first_bad_index,
+           (unsigned long)r.first_bad_expected,
+           (unsigned long)r.first_bad_actual,
            (unsigned long)r.transfer_errors,
            (unsigned long)r.ack_ok,
            (unsigned long)r.ack_wait,
@@ -444,12 +447,12 @@ static void print_clock_info(const char *label, uint32_t requested_hz)
            label,
            (unsigned long)info.requested_hz,
            (unsigned long)info.sys_hz);
-    print_div_hz("tx", 4u, info.tx_div256, info.tx_hz);
-    print_div_hz("rx", 4u, info.rx_div256, info.rx_hz);
-    print_div_hz("reqack", 4u, info.reqack_div256, info.reqack_hz);
+    print_div_hz("tx", info.tx_cycles, info.tx_div256, info.tx_hz);
+    print_div_hz("rx", info.rx_cycles, info.rx_div256, info.rx_hz);
+    print_div_hz("reqack", info.reqack_cycles, info.reqack_div256, info.reqack_hz);
     printf("\n");
-    print_div_hz("wdata", 2u, info.wdata_div256, info.wdata_hz);
-    print_div_hz("rtxn", 6u, info.rtxn_div256, info.rtxn_hz);
+    print_div_hz("wdata", info.wdata_cycles, info.wdata_div256, info.wdata_hz);
+    print_div_hz("rtxn", info.rtxn_cycles, info.rtxn_div256, info.rtxn_hz);
     printf("\n");
 }
 

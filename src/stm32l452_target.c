@@ -399,6 +399,11 @@ stm32l452_sram_bench_t stm32l452_sram_benchmark(uint32_t swclk_hz, uint32_t base
 
     for (uint32_t i = 0; i < words; i++) {
         if (rx[i] != tx[i]) {
+            if (result.verify_errors == 0u) {
+                result.first_bad_index = i;
+                result.first_bad_expected = tx[i];
+                result.first_bad_actual = rx[i];
+            }
             result.verify_errors++;
         }
     }
@@ -529,6 +534,11 @@ stm32l452_sram_bench_t stm32l452_sram_read_benchmark(uint32_t swclk_hz,
 
     for (uint32_t i = 0; i < words; i++) {
         if (rx[i] != tx[i]) {
+            if (result.verify_errors == 0u) {
+                result.first_bad_index = i;
+                result.first_bad_expected = tx[i];
+                result.first_bad_actual = rx[i];
+            }
             result.verify_errors++;
         }
     }

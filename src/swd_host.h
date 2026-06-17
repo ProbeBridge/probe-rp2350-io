@@ -42,6 +42,11 @@ typedef struct {
 typedef struct {
     uint32_t requested_hz;
     uint32_t sys_hz;
+    uint32_t tx_cycles;
+    uint32_t rx_cycles;
+    uint32_t reqack_cycles;
+    uint32_t wdata_cycles;
+    uint32_t rtxn_cycles;
     uint32_t tx_div256;
     uint32_t rx_div256;
     uint32_t reqack_div256;

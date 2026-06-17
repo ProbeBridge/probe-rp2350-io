@@ -5,6 +5,7 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipBoot,
     [switch]$DebugMarker,
+    [switch]$Read5Cyc,
     [switch]$DryRun
 )
 
@@ -22,6 +23,9 @@ if ($SkipBoot) {
 }
 if ($DebugMarker) {
     $argsList += "--debug-marker"
+}
+if ($Read5Cyc) {
+    $argsList += "--read5cyc"
 }
 if ($DryRun) {
     $argsList += "--dry-run"

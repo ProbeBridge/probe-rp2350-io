@@ -102,6 +102,20 @@ static uint8_t retry_read_dp(uint8_t addr, uint32_t *value)
     return ack;
 }
 
+static uint8_t read_dp_pio_burst_once(uint8_t addr, uint32_t *value)
+{
+    uint32_t data = 0;
+    swd_burst_result_t burst = swd_read_dp_reg_burst(addr, &data, 1u);
+
+    if (burst.ack == SWD_ACK_OK && burst.transferred == 1u) {
+        if (value) {
+            *value = data;
+        }
+        return SWD_ACK_OK;
+    }
+    return burst.ack;
+}
+
 static uint8_t retry_write_ap(uint8_t addr, uint32_t value)
 {
     uint8_t ack = 0;
@@ -366,7 +380,7 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
             if (SWD_READ_AP_RDBUFF_SETTLE_US) {
                 sleep_us(SWD_READ_AP_RDBUFF_SETTLE_US);
             }
-            uint8_t rdbuff_ack = retry_read_dp(DP_RDBUFF,
+            uint8_t rdbuff_ack = read_dp_pio_burst_once(DP_RDBUFF,
                 &values[index + burst.transferred - 1u]);
             s_debug.last_flush_ack = rdbuff_ack;
             s_debug.last_flush_value = values[index + burst.transferred - 1u];

@@ -13,6 +13,10 @@
 #define SWD_DEBUG_MARKER 0
 #endif
 
+#ifndef SWD_READ_TXN_5CYC
+#define SWD_READ_TXN_5CYC 0
+#endif
+
 #define SWD_USE_GPIO_REFERENCE 0
 #define SWD_TURNAROUND_CYCLES 1u
 #define SWD_IDLE_CYCLES 1u
@@ -20,12 +24,21 @@
 #define SWD_RX_PIO_CYCLES 4.0f
 #define SWD_REQACK_PIO_CYCLES 4.0f
 #define SWD_WDATA_PIO_CYCLES 2.0f
+#if SWD_READ_TXN_5CYC
+#define SWD_RTXN_PIO_CYCLES 5.0f
+#define SWD_RTXN_PIO_CYCLES_INT 5u
+#define SWD_RTXN_PROGRAM swd_read_txn_5cyc_program
+#define SWD_RTXN_PROGRAM_GET_DEFAULT_CONFIG swd_read_txn_5cyc_program_get_default_config
+#else
 #define SWD_RTXN_PIO_CYCLES 6.0f
+#define SWD_RTXN_PIO_CYCLES_INT 6u
+#define SWD_RTXN_PROGRAM swd_read_txn_program
+#define SWD_RTXN_PROGRAM_GET_DEFAULT_CONFIG swd_read_txn_program_get_default_config
+#endif
 #define SWD_TX_PIO_CYCLES_INT 4u
 #define SWD_RX_PIO_CYCLES_INT 4u
 #define SWD_REQACK_PIO_CYCLES_INT 4u
 #define SWD_WDATA_PIO_CYCLES_INT 2u
-#define SWD_RTXN_PIO_CYCLES_INT 6u
 #define SWD_READ_BURST_DMA_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
 #define SWD_READ_BURST_TIMEOUT_US 2000u
 
@@ -344,7 +357,7 @@ static void pio_prepare_swd_state_machines(void)
 
 static void pio_configure_rtxn_program(void)
 {
-    s_rtxn_config = swd_read_txn_program_get_default_config(s_rtxn_offset);
+    s_rtxn_config = SWD_RTXN_PROGRAM_GET_DEFAULT_CONFIG(s_rtxn_offset);
     sm_config_set_out_pins(&s_rtxn_config, SWDIO_PIN, 1);
     sm_config_set_in_pins(&s_rtxn_config, SWDIO_PIN);
     sm_config_set_set_pins(&s_rtxn_config, SWDIO_PIN, 1);
@@ -359,7 +372,7 @@ static void fake_pio_restore_rtxn_program(void)
     pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
     pio_sm_set_enabled(s_rtxn_pio, s_fake_ack_sm, false);
     pio_clear_instruction_memory(s_rtxn_pio);
-    s_rtxn_offset = pio_add_program(s_rtxn_pio, &swd_read_txn_program);
+    s_rtxn_offset = pio_add_program(s_rtxn_pio, &SWD_RTXN_PROGRAM);
     pio_configure_rtxn_program();
     pio_sm_init(s_rtxn_pio, s_rtxn_sm, s_rtxn_offset, &s_rtxn_config);
     pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, 0u, SWCLK_MASK | SWDIO_MASK);
@@ -838,6 +851,11 @@ void swd_host_set_clock(uint32_t swclk_hz)
     s_clock_info = (swd_clock_info_t){
         .requested_hz = swclk_hz,
         .sys_hz = sys_hz,
+        .tx_cycles = 0,
+        .rx_cycles = 0,
+        .reqack_cycles = 0,
+        .wdata_cycles = 0,
+        .rtxn_cycles = 0,
         .tx_hz = swclk_hz,
         .rx_hz = swclk_hz,
         .reqack_hz = swclk_hz,
@@ -883,6 +901,11 @@ void swd_host_calc_clock_info(uint32_t swclk_hz, swd_clock_info_t *info)
     *info = (swd_clock_info_t){
         .requested_hz = swclk_hz,
         .sys_hz = sys_hz,
+        .tx_cycles = 0,
+        .rx_cycles = 0,
+        .reqack_cycles = 0,
+        .wdata_cycles = 0,
+        .rtxn_cycles = 0,
         .tx_hz = swclk_hz,
         .rx_hz = swclk_hz,
         .reqack_hz = swclk_hz,
@@ -892,6 +915,11 @@ void swd_host_calc_clock_info(uint32_t swclk_hz, swd_clock_info_t *info)
 #else
     info->requested_hz = swclk_hz;
     info->sys_hz = sys_hz;
+    info->tx_cycles = SWD_TX_PIO_CYCLES_INT;
+    info->rx_cycles = SWD_RX_PIO_CYCLES_INT;
+    info->reqack_cycles = SWD_REQACK_PIO_CYCLES_INT;
+    info->wdata_cycles = SWD_WDATA_PIO_CYCLES_INT;
+    info->rtxn_cycles = SWD_RTXN_PIO_CYCLES_INT;
     info->tx_div256 = pio_div256_from_float(
         pio_div_for_cycles(sys_hz, swclk_hz, SWD_TX_PIO_CYCLES));
     info->rx_div256 = pio_div256_from_float(
@@ -966,7 +994,7 @@ void swd_host_init(uint32_t swclk_hz)
         s_rx_offset = pio_add_program(s_pio, &swd_rx_program);
         s_reqack_offset = pio_add_program(s_pio, &swd_req_ack_program);
         s_wdata_offset = pio_add_program(s_wdata_pio, &swd_write_txn_program);
-        s_rtxn_offset = pio_add_program(s_rtxn_pio, &swd_read_txn_program);
+        s_rtxn_offset = pio_add_program(s_rtxn_pio, &SWD_RTXN_PROGRAM);
 
         s_tx_config = swd_tx_program_get_default_config(s_tx_offset);
         sm_config_set_out_pins(&s_tx_config, SWDIO_PIN, 1);

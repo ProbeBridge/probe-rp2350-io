@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import csv
+import re
 import zipfile
 
 
@@ -23,10 +24,15 @@ REQ_NAMES = {
 def load_sr(path):
     with zipfile.ZipFile(path) as z:
         metadata = z.read("metadata").decode("utf-8", "replace")
+        def logic_chunk_key(name):
+            match = re.fullmatch(r"logic-1-(\d+)", name)
+            return int(match.group(1)) if match else -1
         raw = b"".join(
             z.read(name)
-            for name in sorted(z.namelist())
-            if name.startswith("logic-1-")
+            for name in sorted(
+                (name for name in z.namelist() if name.startswith("logic-1-")),
+                key=logic_chunk_key,
+            )
         )
     units = [raw[i] | (raw[i + 1] << 8) for i in range(0, len(raw), 2)]
     return metadata, units

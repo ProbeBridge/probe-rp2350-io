@@ -61,6 +61,7 @@ def main() -> int:
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--skip-boot", action="store_true")
     parser.add_argument("--debug-marker", action="store_true")
+    parser.add_argument("--read5cyc", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -82,6 +83,8 @@ def main() -> int:
         ]
         if args.debug_marker:
             build_cmd.append("-DebugMarker")
+        if args.read5cyc:
+            build_cmd.append("-Read5Cyc")
         run(build_cmd, cwd=target["project"], dry_run=args.dry_run)
 
     if not args.dry_run and not uf2.exists():
