@@ -16,7 +16,7 @@
 
 #define DP_ABORT_CLEAR 0x0000001eu
 #define DP_POWER_REQ 0x50000000u
-#define DP_POWER_ACK 0xa0000000u
+#define DP_POWER_DEBUG_ACK 0x20000000u
 
 #define MEM_AP_CSW_32BIT_INC 0x23000052u
 #define MEM_AP_CSW_32BIT_NOINC 0x23000042u
@@ -330,11 +330,11 @@ bool swd_memap_init(swd_memap_state_t *state)
             state->ctrl_stat = ctrl;
             state->transfer_errors = s_errors;
         }
-        if ((ctrl & DP_POWER_ACK) == DP_POWER_ACK) {
+        if ((ctrl & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK) {
             break;
         }
     }
-    if ((ctrl & DP_POWER_ACK) != DP_POWER_ACK) {
+    if ((ctrl & DP_POWER_DEBUG_ACK) != DP_POWER_DEBUG_ACK) {
         return false;
     }
 
