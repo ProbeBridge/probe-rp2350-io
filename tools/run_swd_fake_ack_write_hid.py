@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import pathlib
+import subprocess
+import sys
+import time
+
+import hid
+import serial
+import serial.tools.list_ports
+
+
+VID = 0xCAFE
+PID_RP2350 = 0x4004
+REPORT_SIZE = 64
+MAGIC = b"PICOBOOT"
+CMD_FAKE_ACK_WRITE_TEST = 0x22
+
+
+def parse_frequency(text: str) -> int:
+    value = text.strip().lower().replace("_", "")
+    multipliers = (
+        ("mhz", 1_000_000),
+        ("m", 1_000_000),
+        ("khz", 1_000),
+        ("k", 1_000),
+        ("hz", 1),
+    )
+    for suffix, multiplier in multipliers:
+        if value.endswith(suffix):
+            hz = int(float(value[: -len(suffix)]) * multiplier)
+            break
+    else:
+        hz = int(value, 0)
+
+    if hz <= 0 or hz > 100_000_000:
+        raise argparse.ArgumentTypeError("SWD frequency must be 1 Hz..100 MHz")
+    return hz
+
+
+def find_serial_port(vid: int, pid: int) -> str | None:
+    vidpid = f"VID:PID={vid:04X}:{pid:04X}"
+    for port in serial.tools.list_ports.comports():
+        if vidpid in (port.hwid or "").upper():
+            return port.device
+    return None
+
+
+def wait_serial_port(vid: int, pid: int, timeout_s: float) -> str:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        port = find_serial_port(vid, pid)
+        if port:
+            return port
+        time.sleep(0.05)
+    raise RuntimeError(f"CDC port not found for VID:PID={vid:04x}:{pid:04x}")
+
+
+def send_hid_command(vid: int, pid: int, swd_hz: int, repeat_count: int) -> None:
+    devices = list(hid.enumerate(vid, pid))
+    if not devices:
+        raise RuntimeError(f"HID device not found for VID:PID={vid:04x}:{pid:04x}")
+
+    dev = hid.device()
+    dev.open_path(devices[0]["path"])
+    try:
+        report = bytearray([0]) + bytearray(REPORT_SIZE)
+        report[1:1 + len(MAGIC)] = MAGIC
+        report[1 + len(MAGIC)] = CMD_FAKE_ACK_WRITE_TEST
+        report[2 + len(MAGIC):6 + len(MAGIC)] = swd_hz.to_bytes(4, "little")
+        report[6 + len(MAGIC):10 + len(MAGIC)] = repeat_count.to_bytes(4, "little")
+        written = dev.write(report)
+        if written < 0:
+            raise RuntimeError(f"HID write failed: {written}")
+    finally:
+        dev.close()
+
+
+def run_flash(project_dir: pathlib.Path, debug_marker: bool) -> None:
+    cmd = [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        ".\\build_flash.ps1",
+        "-Board",
+        "pico2",
+        "-Uf2Family",
+        "auto",
+    ]
+    if debug_marker:
+        cmd.append("-DebugMarker")
+    proc = subprocess.run(
+        cmd,
+        cwd=project_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        timeout=120,
+    )
+    print(proc.stdout, end="")
+    if proc.returncode != 0:
+        raise RuntimeError(f"flash failed: rc={proc.returncode}")
+
+
+def read_log(port: str, swd_hz: int, repeat_count: int, timeout_s: float, output: pathlib.Path | None) -> int:
+    lines: list[str] = []
+    deadline = time.time() + timeout_s
+
+    with serial.Serial(port, 115200, timeout=0.05) as ser:
+        time.sleep(0.2)
+        ser.reset_input_buffer()
+        send_hid_command(VID, PID_RP2350, swd_hz, repeat_count)
+        print(
+            f"sent HID fake ACK write command 0x{CMD_FAKE_ACK_WRITE_TEST:02x} "
+            f"swd_hz={swd_hz} repeat={repeat_count} after opening {port}"
+        )
+
+        while time.time() < deadline:
+            data = ser.read(4096)
+            if not data:
+                continue
+            text = data.decode("utf-8", "replace")
+            print(text, end="")
+            lines.append(text)
+            if "fake ACK write selftest done" in text:
+                break
+
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("".join(lines), encoding="utf-8", errors="replace")
+        print(f"\nwrote log: {output}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run RP2350 SWD fake ACK write selftest via CDC+HID.")
+    parser.add_argument("--project-dir", default=str(pathlib.Path(__file__).resolve().parents[1]))
+    parser.add_argument("--swd-freq", type=parse_frequency, default=parse_frequency("1MHz"))
+    parser.add_argument("--repeat", type=int, default=8)
+    parser.add_argument("--flash", action="store_true", help="Build and USB-flash before running.")
+    parser.add_argument("--debug-marker", action="store_true", help="With --flash, build firmware that drives IO16/CH15 around PIO request+ACK.")
+    parser.add_argument("--timeout", type=float, default=10.0)
+    parser.add_argument("--port-timeout", type=float, default=10.0)
+    parser.add_argument("--output", default="capture/swd_fake_ack_write.log")
+    args = parser.parse_args()
+
+    if args.repeat <= 0:
+        raise argparse.ArgumentTypeError("--repeat must be positive")
+
+    project_dir = pathlib.Path(args.project_dir).resolve()
+    if args.flash:
+        run_flash(project_dir, args.debug_marker)
+
+    port = wait_serial_port(VID, PID_RP2350, args.port_timeout)
+    output = project_dir / args.output if args.output else None
+    return read_log(port, args.swd_freq, args.repeat, args.timeout, output)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1)

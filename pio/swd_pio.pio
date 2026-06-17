@@ -118,6 +118,46 @@ ackloop:
     irq 2           side 1
 .wrap
 
+.program swd_fake_ack_ok
+
+.wrap_target
+    pull block
+    out x, 32
+edge_loop:
+wait_high:
+    jmp pin high_seen
+    jmp wait_high
+high_seen:
+    jmp pin high_seen
+    jmp x-- edge_loop
+    set pins, 1
+    set pindirs, 1
+ta_rise:
+    jmp pin ack0_wait_low
+    jmp ta_rise
+ack0_wait_low:
+    jmp pin ack0_wait_low
+ack0_rise:
+    jmp pin ack0_done
+    jmp ack0_rise
+ack0_done:
+    set pins, 0
+ack1_wait_low:
+    jmp pin ack1_wait_low
+ack1_rise:
+    jmp pin ack1_done
+    jmp ack1_rise
+ack1_done:
+ack2_wait_low:
+    jmp pin ack2_wait_low
+ack2_rise:
+    jmp pin ack2_done
+    jmp ack2_rise
+ack2_done:
+    set pindirs, 0
+    irq 3
+.wrap
+
 .program swd_read_txn
 .side_set 1
 

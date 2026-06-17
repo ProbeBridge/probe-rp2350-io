@@ -45,6 +45,11 @@ const char *swd_host_backend_name(void);
 void swd_target_reset_init(void);
 void swd_target_reset_assert(bool asserted);
 uint8_t swd_turnaround_selftest(uint32_t swclk_hz, uint32_t repeat_count);
+uint8_t swd_fake_ack_write_selftest(uint32_t swclk_hz,
+                                    uint32_t repeat_count,
+                                    uint32_t data,
+                                    uint32_t *parity,
+                                    uint32_t *fake_status);
 void swd_line_reset(void);
 void swd_jtag_to_swd(void);
 uint8_t swd_read_dp(uint8_t addr, uint32_t *data);

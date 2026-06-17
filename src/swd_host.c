@@ -31,6 +31,8 @@
 #define SWD_DEBUG_MARKER_MASK (1u << SWD_DEBUG_MARKER_PIN)
 #define NRST_PULL_MASK (1u << NRST_PULL_PIN)
 #define NRST_MASK (1u << NRST_PIN)
+#define FAKE_ACK_STATUS_OK 0x4f4b0000u
+#define FAKE_ACK_STATUS_TIMEOUT_BASE 0x544f0000u
 
 static PIO s_pio = pio0;
 static PIO s_wdata_pio = pio1;
@@ -41,17 +43,20 @@ static uint s_reqack_sm = 2;
 static uint s_rx_data_sm = 3;
 static uint s_wdata_sm = 0;
 static uint s_rtxn_sm = 0;
+static uint s_fake_ack_sm = 1;
 static uint s_tx_offset;
 static uint s_rx_offset;
 static uint s_reqack_offset;
 static uint s_wdata_offset;
 static uint s_rtxn_offset;
+static uint s_fake_ack_offset;
 static pio_sm_config s_tx_config;
 static pio_sm_config s_rx_config;
 static pio_sm_config s_rx_data_config;
 static pio_sm_config s_reqack_config;
 static pio_sm_config s_wdata_config;
 static pio_sm_config s_rtxn_config;
+static pio_sm_config s_fake_ack_config;
 static bool s_configs_ready;
 static swd_stats_t s_stats;
 static swd_debug_t s_debug;
@@ -290,6 +295,75 @@ static void pio_prepare_swd_state_machines(void)
     pio_select_main_pio();
 }
 #endif
+
+static void pio_configure_rtxn_program(void)
+{
+    s_rtxn_config = swd_read_txn_program_get_default_config(s_rtxn_offset);
+    sm_config_set_out_pins(&s_rtxn_config, SWDIO_PIN, 1);
+    sm_config_set_in_pins(&s_rtxn_config, SWDIO_PIN);
+    sm_config_set_set_pins(&s_rtxn_config, SWDIO_PIN, 1);
+    sm_config_set_sideset_pins(&s_rtxn_config, SWCLK_PIN);
+    sm_config_set_jmp_pin(&s_rtxn_config, SWDIO_PIN);
+    sm_config_set_out_shift(&s_rtxn_config, true, false, 32);
+    sm_config_set_in_shift(&s_rtxn_config, true, false, 32);
+}
+
+static void fake_pio_restore_rtxn_program(void)
+{
+    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
+    pio_sm_set_enabled(s_rtxn_pio, s_fake_ack_sm, false);
+    pio_clear_instruction_memory(s_rtxn_pio);
+    s_rtxn_offset = pio_add_program(s_rtxn_pio, &swd_read_txn_program);
+    pio_configure_rtxn_program();
+    pio_sm_init(s_rtxn_pio, s_rtxn_sm, s_rtxn_offset, &s_rtxn_config);
+    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_rtxn_sm, 0u, SWCLK_MASK | SWDIO_MASK);
+    gpio_set_function(SWDIO_TEST_PIN, GPIO_FUNC_SIO);
+    gpio_set_input_enabled(SWDIO_TEST_PIN, true);
+    gpio_disable_pulls(SWDIO_TEST_PIN);
+    gpio_set_dir(SWDIO_TEST_PIN, GPIO_IN);
+}
+
+static bool fake_pio_arm_ack_ok(void)
+{
+    pio_sm_set_enabled(s_rtxn_pio, s_rtxn_sm, false);
+    pio_sm_set_enabled(s_rtxn_pio, s_fake_ack_sm, false);
+    pio_clear_instruction_memory(s_rtxn_pio);
+    s_fake_ack_offset = pio_add_program(s_rtxn_pio, &swd_fake_ack_ok_program);
+    s_fake_ack_config = swd_fake_ack_ok_program_get_default_config(s_fake_ack_offset);
+    sm_config_set_set_pins(&s_fake_ack_config, SWDIO_TEST_PIN, 1);
+    sm_config_set_jmp_pin(&s_fake_ack_config, SWCLK_PIN);
+    sm_config_set_clkdiv(&s_fake_ack_config, 1.0f);
+
+    pio_gpio_init(s_rtxn_pio, SWDIO_TEST_PIN);
+    gpio_set_input_enabled(SWCLK_PIN, true);
+    gpio_set_input_enabled(SWDIO_TEST_PIN, true);
+    gpio_disable_pulls(SWDIO_TEST_PIN);
+    pio_interrupt_clear(s_rtxn_pio, 3);
+    pio_sm_init(s_rtxn_pio, s_fake_ack_sm, s_fake_ack_offset, &s_fake_ack_config);
+    pio_sm_set_pindirs_with_mask(s_rtxn_pio, s_fake_ack_sm, 0u, SWDIO_TEST_MASK);
+    pio_sm_set_enabled(s_rtxn_pio, s_fake_ack_sm, true);
+
+    if (pio_sm_is_tx_fifo_full(s_rtxn_pio, s_fake_ack_sm)) {
+        return false;
+    }
+    pio_sm_put(s_rtxn_pio, s_fake_ack_sm, 8u);
+    return true;
+}
+
+static uint32_t fake_pio_wait_status(void)
+{
+    absolute_time_t deadline = make_timeout_time_us(10000u);
+
+    while (!pio_interrupt_get(s_rtxn_pio, 3)) {
+        if (absolute_time_diff_us(get_absolute_time(), deadline) <= 0) {
+            return FAKE_ACK_STATUS_TIMEOUT_BASE | 0x0fffu;
+        }
+        tight_loop_contents();
+    }
+
+    pio_interrupt_clear(s_rtxn_pio, 3);
+    return FAKE_ACK_STATUS_OK | 9u;
+}
 
 static void swd_tx_bits(uint32_t bits, uint32_t count)
 {
@@ -834,14 +908,7 @@ void swd_host_init(uint32_t swclk_hz)
         sm_config_set_jmp_pin(&s_wdata_config, SWDIO_PIN);
         sm_config_set_out_shift(&s_wdata_config, true, false, 32);
 
-        s_rtxn_config = swd_read_txn_program_get_default_config(s_rtxn_offset);
-        sm_config_set_out_pins(&s_rtxn_config, SWDIO_PIN, 1);
-        sm_config_set_in_pins(&s_rtxn_config, SWDIO_PIN);
-        sm_config_set_set_pins(&s_rtxn_config, SWDIO_PIN, 1);
-        sm_config_set_sideset_pins(&s_rtxn_config, SWCLK_PIN);
-        sm_config_set_jmp_pin(&s_rtxn_config, SWDIO_PIN);
-        sm_config_set_out_shift(&s_rtxn_config, true, false, 32);
-        sm_config_set_in_shift(&s_rtxn_config, true, false, 32);
+        pio_configure_rtxn_program();
 
         s_configs_ready = true;
     }
@@ -912,6 +979,47 @@ uint8_t swd_turnaround_selftest(uint32_t swclk_hz, uint32_t repeat_count)
     gpio_disable_pulls(SWDIO_TEST_PIN);
     pio_select_main_pio();
 
+    return last_ack;
+}
+
+uint8_t swd_fake_ack_write_selftest(uint32_t swclk_hz,
+                                    uint32_t repeat_count,
+                                    uint32_t data,
+                                    uint32_t *parity,
+                                    uint32_t *fake_status)
+{
+    uint8_t last_ack = 0xffu;
+    uint32_t last_status = 0u;
+    uint32_t bit_parity = parity32(data);
+
+    if (repeat_count == 0u) {
+        repeat_count = 1u;
+    }
+
+    swd_host_init(swclk_hz);
+
+    for (uint32_t i = 0; i < repeat_count; i++) {
+        if (!fake_pio_arm_ack_ok()) {
+            last_status = FAKE_ACK_STATUS_TIMEOUT_BASE | 0x0f00u;
+            break;
+        }
+        last_ack = swd_write_request_data32(false, 0x00u, data);
+        swd_idle();
+        last_status = fake_pio_wait_status();
+        sleep_us(5);
+    }
+
+    fake_pio_restore_rtxn_program();
+    gpio_set_dir(SWDIO_TEST_PIN, GPIO_IN);
+    gpio_disable_pulls(SWDIO_TEST_PIN);
+    pio_select_main_pio();
+
+    if (parity) {
+        *parity = bit_parity;
+    }
+    if (fake_status) {
+        *fake_status = last_status;
+    }
     return last_ack;
 }
 
