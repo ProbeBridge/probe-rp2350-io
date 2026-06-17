@@ -142,7 +142,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run one RP2350 SWD benchmark frequency via CDC+HID.")
     parser.add_argument("--project-dir", default=str(pathlib.Path(__file__).resolve().parents[1]))
     parser.add_argument("--swd-freq", type=parse_frequency, default=parse_frequency("17MHz"))
-    parser.add_argument("--connect-freq", type=parse_frequency, default=parse_frequency("8MHz"),
+    parser.add_argument("--connect-freq", type=parse_frequency, default=parse_frequency("1MHz"),
                         help="SWD frequency used for reset-halt and target init before the benchmark.")
     parser.add_argument("--direct-connect", action="store_true",
                         help="Use --swd-freq for the initial reset-halt/init phase too.")

@@ -13,12 +13,17 @@ typedef struct {
 } bench_point_t;
 
 typedef struct {
+    uint8_t command;
     uint32_t benchmark_hz;
     uint32_t connect_hz;
+    uint32_t repeat_count;
 } swd_run_request_t;
 
 #define HID_CMD_START_TEST 0x20u
-#define SWD_CONNECT_HZ (8000u * 1000u)
+#define HID_CMD_TURNAROUND_TEST 0x21u
+#define SWD_CONNECT_HZ (1000u * 1000u)
+#define SWD_TURNAROUND_TEST_HZ (1000u * 1000u)
+#define SWD_TURNAROUND_TEST_REPEAT 16u
 #define DEFAULT_SINGLE_WORDS SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX
 
 static const bench_point_t bench_points[] = {
@@ -133,28 +138,41 @@ static swd_run_request_t wait_for_start_command(void)
 {
     uint8_t report[64];
 
-    printf("\nREADY: open CDC, then send HID command 0x%02x to start SWD test\n", HID_CMD_START_TEST);
+    printf("\nREADY: open CDC, then send HID command 0x%02x SWD test or 0x%02x turnaround selftest\n",
+           HID_CMD_START_TEST,
+           HID_CMD_TURNAROUND_TEST);
     fflush(stdout);
 
     while (true) {
         uint16_t report_size = usb_hid_boot_take_app_report(report, sizeof(report));
         uint8_t command = report_size ? report[0] : 0;
-        if (command == HID_CMD_START_TEST) {
+        if (command == HID_CMD_START_TEST || command == HID_CMD_TURNAROUND_TEST) {
             uint32_t swd_hz = report_size >= 5 ? read_le32(&report[1]) : 0u;
             uint32_t connect_hz = report_size >= 9 ? read_le32(&report[5]) : 0u;
 
-            if (!connect_hz) {
-                connect_hz = SWD_CONNECT_HZ;
+            if (command == HID_CMD_START_TEST) {
+                if (!connect_hz) {
+                    connect_hz = SWD_CONNECT_HZ;
+                }
+            } else {
+                if (!swd_hz) {
+                    swd_hz = SWD_TURNAROUND_TEST_HZ;
+                }
+                if (!connect_hz) {
+                    connect_hz = SWD_TURNAROUND_TEST_REPEAT;
+                }
             }
 
-            printf("START: HID command 0x%02x received swd_hz=%lu connect_hz=%lu\n",
+            printf("START: HID command 0x%02x received swd_hz=%lu arg=%lu\n",
                    command,
                    (unsigned long)swd_hz,
                    (unsigned long)connect_hz);
             fflush(stdout);
             return (swd_run_request_t){
+                .command = command,
                 .benchmark_hz = swd_hz,
                 .connect_hz = connect_hz,
+                .repeat_count = connect_hz,
             };
         }
         if (command != 0) {
@@ -164,6 +182,32 @@ static swd_run_request_t wait_for_start_command(void)
         usb_hid_boot_task();
         sleep_ms(10);
     }
+}
+
+static void run_turnaround_selftest(swd_run_request_t request)
+{
+    uint32_t hz = request.benchmark_hz ? request.benchmark_hz : SWD_TURNAROUND_TEST_HZ;
+    uint32_t repeats = request.repeat_count ? request.repeat_count : SWD_TURNAROUND_TEST_REPEAT;
+    uint8_t ack;
+
+    printf("\nHB RP2350 SWD PIO turnaround selftest\n");
+    printf("SWDIO_HOST=IO%u SWDIO_TEST_LOW=IO%u SWCLK=IO%u backend=%s clk_sys=%lu Hz\n",
+           SWDIO_PIN,
+           SWDIO_TEST_PIN,
+           SWCLK_PIN,
+           swd_host_backend_name(),
+           (unsigned long)clock_get_hz(clk_sys));
+    printf("test_hz=%lu repeats=%lu expected_ack_with_io20_low=0x00\n",
+           (unsigned long)hz,
+           (unsigned long)repeats);
+
+    ack = swd_turnaround_selftest(hz, repeats);
+    printf("turnaround selftest done last_ack=0x%02x result=%s\n",
+           ack,
+           ack == 0u ? "released" : "not-low");
+    printf("\nDone. Send HID command 0x%02x to repeat turnaround selftest.\n",
+           HID_CMD_TURNAROUND_TEST);
+    fflush(stdout);
 }
 
 static void benchmark_marker_pulse(void)
@@ -318,6 +362,10 @@ int main(void)
 
     while (true) {
         swd_run_request_t request = wait_for_start_command();
-        run_swd_benchmark(request);
+        if (request.command == HID_CMD_TURNAROUND_TEST) {
+            run_turnaround_selftest(request);
+        } else {
+            run_swd_benchmark(request);
+        }
     }
 }

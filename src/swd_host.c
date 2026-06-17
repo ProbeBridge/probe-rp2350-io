@@ -27,6 +27,7 @@
 #define DP_ABORT 0x00u
 #define SWDIO_MASK (1u << SWDIO_PIN)
 #define SWCLK_MASK (1u << SWCLK_PIN)
+#define SWDIO_TEST_MASK (1u << SWDIO_TEST_PIN)
 #define SWD_DEBUG_MARKER_MASK (1u << SWD_DEBUG_MARKER_PIN)
 #define NRST_PULL_MASK (1u << NRST_PULL_PIN)
 #define NRST_MASK (1u << NRST_PIN)
@@ -96,10 +97,8 @@ static uint wait_pio_irq_mask(PIO pio, uint32_t irq_mask)
         tight_loop_contents();
     }
     uint32_t pending = pio->irq & irq_mask;
-    uint index = (uint)__builtin_ctz(pending);
 
-    pio->irq = pending;
-    return index;
+    return (uint)__builtin_ctz(pending);
 }
 
 static void wait_irq(uint irq_index)
@@ -591,7 +590,6 @@ static swd_burst_result_t swd_write_pio_burst(uint32_t request, const uint32_t *
         while (!pio_interrupt_get(s_wdata_pio, 1)) {
             tight_loop_contents();
         }
-        pio_interrupt_clear(s_wdata_pio, 1);
         irq_index = 1u;
     }
 
@@ -606,10 +604,12 @@ static swd_burst_result_t swd_write_pio_burst(uint32_t request, const uint32_t *
             remaining = pio_sm_get_blocking(s_wdata_pio, s_wdata_sm);
         }
         result.transferred = remaining < count ? (count - 1u - remaining) : 0u;
-        result.ack = SWD_ACK_WAIT;
+        result.ack = 0u;
     }
 
     pio_sm_set_enabled(s_wdata_pio, s_wdata_sm, false);
+    pio_interrupt_clear(s_wdata_pio, 0);
+    pio_interrupt_clear(s_wdata_pio, 1);
     pio_sm_clear_fifos(s_wdata_pio, s_wdata_sm);
     pio_sm_set_pindirs_with_mask(s_wdata_pio, s_wdata_sm, 0u, SWCLK_MASK | SWDIO_MASK);
     pio_select_main_pio();
@@ -627,7 +627,13 @@ static swd_burst_result_t swd_write_pio_burst(uint32_t request, const uint32_t *
     s_debug.parity = 0;
 
     if (result.ack != SWD_ACK_OK) {
-        s_stats.ack_wait++;
+        if (result.ack == SWD_ACK_WAIT) {
+            s_stats.ack_wait++;
+        } else if (result.ack == SWD_ACK_FAULT) {
+            s_stats.ack_fault++;
+        } else {
+            s_stats.ack_protocol++;
+        }
     }
 
     return result;
@@ -637,20 +643,20 @@ static swd_burst_result_t swd_write_pio_burst(uint32_t request, const uint32_t *
 static uint8_t swd_write_request_data32(bool ap, uint8_t addr, uint32_t data)
 {
     uint32_t bit_parity = parity32(data);
-
-#if SWD_USE_GPIO_REFERENCE
     uint8_t ack = swd_request_ack(ap, false, addr);
 
+#if SWD_USE_GPIO_REFERENCE
     if (ack == SWD_ACK_OK) {
         swd_write_turnaround_data_parity(data);
     }
-    return ack;
 #else
-    swd_burst_result_t burst = swd_write_pio_burst(make_request(ap, false, addr), &data, 1u);
-
-    (void)bit_parity;
-    return burst.ack;
+    if (ack == SWD_ACK_OK) {
+        swd_turnaround_to_host();
+        swd_tx_bits(data, 32u);
+        swd_tx_bits(bit_parity, 1u);
+    }
 #endif
+    return ack;
 }
 
 static void swd_write_turnaround_data_parity(uint32_t data)
@@ -877,6 +883,36 @@ void swd_target_reset_assert(bool asserted)
         sio_hw->gpio_set = NRST_MASK;
     }
     gpio_set_dir(NRST_PIN, GPIO_OUT);
+}
+
+uint8_t swd_turnaround_selftest(uint32_t swclk_hz, uint32_t repeat_count)
+{
+    uint8_t last_ack = 0xffu;
+
+    if (repeat_count == 0u) {
+        repeat_count = 1u;
+    }
+
+    swd_host_init(swclk_hz);
+
+    gpio_set_function(SWDIO_TEST_PIN, GPIO_FUNC_SIO);
+    gpio_set_input_enabled(SWDIO_TEST_PIN, true);
+    gpio_disable_pulls(SWDIO_TEST_PIN);
+    sio_hw->gpio_clr = SWDIO_TEST_MASK;
+    gpio_set_dir(SWDIO_TEST_PIN, GPIO_OUT);
+
+    for (uint32_t i = 0; i < repeat_count; i++) {
+        last_ack = swd_request_ack(false, true, 0x00u);
+        swd_tx_bits(0x5au, 8u);
+        swd_tx_bits(0x00u, 8u);
+        sleep_us(5);
+    }
+
+    gpio_set_dir(SWDIO_TEST_PIN, GPIO_IN);
+    gpio_disable_pulls(SWDIO_TEST_PIN);
+    pio_select_main_pio();
+
+    return last_ack;
 }
 
 void swd_line_reset(void)

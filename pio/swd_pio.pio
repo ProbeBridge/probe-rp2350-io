@@ -41,9 +41,7 @@ bitloop:
 .side_set 1
 
 fail:
-    irq 1            side 1
-fail_loop:
-    jmp fail_loop    side 1
+    irq wait 1       side 1
 .wrap_target
     pull block       side 1
     out y, 32        side 1
@@ -59,15 +57,16 @@ txloop:
     nop              side 0
     nop              side 1
     nop              side 0 [1]
-    jmp pin ack_ok   side 0
-    nop              side 1
-    nop              side 0
+    jmp pin ack_bit1 side 0
     jmp fail         side 1
-ack_ok:
-    set x, 1         side 1
-ack_drain:
-    nop              side 0
-    jmp x-- ack_drain side 1
+ack_bit1:
+    nop              side 1
+    nop              side 0 [1]
+    jmp pin fail     side 0
+    nop              side 1
+    nop              side 0 [1]
+    jmp pin fail     side 0
+    nop              side 1
     nop              side 0
     set pindirs, 1   side 1
     pull block       side 1
@@ -78,7 +77,6 @@ datloop:
     pull block       side 1
     out pins, 1      side 0
     jmp y-- wordloop side 1
-    set pins, 0      side 0
     irq 0            side 1
 .wrap
 

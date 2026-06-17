@@ -3,8 +3,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define SWDIO_PIN 28u
+#define SWDIO_PIN 21u
 #define SWCLK_PIN 22u
+#define SWDIO_TEST_PIN 20u
 #define SWD_DEBUG_MARKER_PIN 16u
 #define NRST_PULL_PIN 26u
 #define NRST_PIN 27u
@@ -43,6 +44,7 @@ void swd_host_set_clock(uint32_t swclk_hz);
 const char *swd_host_backend_name(void);
 void swd_target_reset_init(void);
 void swd_target_reset_assert(bool asserted);
+uint8_t swd_turnaround_selftest(uint32_t swclk_hz, uint32_t repeat_count);
 void swd_line_reset(void);
 void swd_jtag_to_swd(void);
 uint8_t swd_read_dp(uint8_t addr, uint32_t *data);
