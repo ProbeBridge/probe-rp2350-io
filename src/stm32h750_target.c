@@ -289,7 +289,7 @@ bool stm32h750_reset_halt_core(stm32l452_init_t *result)
         *result = (stm32l452_init_t){0};
     }
 
-    swd_target_reset_assert(false);
+    swd_target_reset_release_hiz();
     sleep_ms(2);
     (void)swd_memap_init(NULL);
     (void)swd_mem_read32(ARM_CPUID, &cpuid);
@@ -301,7 +301,7 @@ bool stm32h750_reset_halt_core(stm32l452_init_t *result)
 
     swd_target_reset_assert(true);
     sleep_ms(5);
-    swd_target_reset_assert(false);
+    swd_target_reset_release_hiz();
     sleep_us(200);
 
     for (uint32_t i = 0; i < 500; i++) {
@@ -324,7 +324,6 @@ bool stm32h750_reset_halt_core(stm32l452_init_t *result)
     (void)swd_mem_read32(ARM_DEMCR, &demcr_after_reset);
     (void)swd_mem_read32(ARM_DFSR, &dfsr);
     if (halted) {
-        (void)swd_memap_recover();
         if (!swd_mem_read32(ARM_CPUID, &cpuid) || cpuid == 0u) {
             halted = false;
         } else {

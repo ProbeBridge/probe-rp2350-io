@@ -33,6 +33,8 @@
 #define SWD_MEMAP_INIT_ATTEMPTS 3u
 #define SWD_AP_IDR_STM32L452 0x24770011u
 #define SWD_AP_IDR_STM32H750 0x84770001u
+#define SWD_DIAG_HBPROBE_DP 0xfffffffcu
+#define SWD_DIAG_HBPROBE_DP_NRST_HIZ 0xfffffffbu
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
@@ -149,12 +151,20 @@ static bool swd_read_dp_checked(uint8_t addr, uint32_t *value)
 static bool swd_power_up_debug(uint32_t *ctrl_out)
 {
     uint32_t ctrl = 0;
+    uint32_t discard = 0;
 
     for (uint32_t attempt = 0; attempt < SWD_POWERUP_ATTEMPTS; attempt++) {
-        if (!swd_write_dp_checked(DP_ABORT_REG, DP_ABORT_CLEAR)) {
+        if (!swd_write_dp_checked(DP_ABORT_REG, DP_ABORT_CLEAR_STICKY)) {
             return false;
         }
-        if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ)) {
+        if (!swd_read_dp_checked(DP_RDBUFF, &discard)) {
+            return false;
+        }
+        if (!swd_write_dp_checked(DP_SELECT, 0u)) {
+            return false;
+        }
+        s_select_cache = 0u;
+        if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ_CLEAR_STICKY)) {
             return false;
         }
         (void)retry_read_dp(DP_CTRL_STAT, &ctrl);
@@ -542,6 +552,10 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
     swd_stats_reset();
 
     swd_host_set_clock(swclk_hz);
+    if (tar_addr == SWD_DIAG_HBPROBE_DP_NRST_HIZ) {
+        swd_target_reset_release_hiz();
+        sleep_ms(2);
+    }
     swd_jtag_to_swd();
 
     step = diag_next_step(diag, "DP_IDCODE");
@@ -551,7 +565,15 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
         return;
     }
 
-    if (tar_addr == 0xfffffffcu) {
+    if (tar_addr == SWD_DIAG_HBPROBE_DP ||
+        tar_addr == SWD_DIAG_HBPROBE_DP_NRST_HIZ) {
+        step = diag_next_step(diag, "DP_CTRL_INIT");
+        ack = retry_read_dp(DP_CTRL_STAT, &value);
+        diag_capture_swd(step, ack, value, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
         step = diag_next_step(diag, "DP_ABORT_1E");
         ack = retry_write_dp(DP_ABORT_REG, DP_ABORT_CLEAR_STICKY);
         diag_capture_swd(step, ack, DP_ABORT_CLEAR_STICKY, ack == SWD_ACK_OK);

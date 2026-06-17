@@ -952,6 +952,18 @@ void swd_target_reset_assert(bool asserted)
     gpio_set_dir(NRST_PIN, GPIO_OUT);
 }
 
+void swd_target_reset_release_hiz(void)
+{
+    if (!s_reset_ready) {
+        swd_target_reset_init();
+    }
+
+    sio_hw->gpio_set = NRST_PULL_MASK;
+    gpio_set_dir(NRST_PULL_PIN, GPIO_OUT);
+    gpio_disable_pulls(NRST_PIN);
+    gpio_set_dir(NRST_PIN, GPIO_IN);
+}
+
 uint8_t swd_turnaround_selftest(uint32_t swclk_hz, uint32_t repeat_count)
 {
     uint8_t last_ack = 0xffu;

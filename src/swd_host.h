@@ -44,6 +44,7 @@ void swd_host_set_clock(uint32_t swclk_hz);
 const char *swd_host_backend_name(void);
 void swd_target_reset_init(void);
 void swd_target_reset_assert(bool asserted);
+void swd_target_reset_release_hiz(void);
 uint8_t swd_turnaround_selftest(uint32_t swclk_hz, uint32_t repeat_count);
 uint8_t swd_fake_ack_write_selftest(uint32_t swclk_hz,
                                     uint32_t repeat_count,

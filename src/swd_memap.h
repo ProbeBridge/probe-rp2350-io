@@ -38,7 +38,7 @@ typedef struct {
     uint32_t swclk_hz;
     uint32_t tar_addr;
     uint32_t step_count;
-    swd_memap_diag_step_t steps[10];
+    swd_memap_diag_step_t steps[16];
 } swd_memap_diag_t;
 
 bool swd_memap_init(swd_memap_state_t *state);
