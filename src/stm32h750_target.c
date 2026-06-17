@@ -324,7 +324,12 @@ bool stm32h750_reset_halt_core(stm32l452_init_t *result)
     (void)swd_mem_read32(ARM_DEMCR, &demcr_after_reset);
     (void)swd_mem_read32(ARM_DFSR, &dfsr);
     if (halted) {
-        fill_debug_freeze_regs(result);
+        (void)swd_memap_recover();
+        if (!swd_mem_read32(ARM_CPUID, &cpuid) || cpuid == 0u) {
+            halted = false;
+        } else {
+            fill_debug_freeze_regs(result);
+        }
     }
 
     if (result) {

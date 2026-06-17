@@ -14,7 +14,7 @@
 #define AP_BD0 0x10u
 #define AP_IDR 0xfcu
 
-#define DP_ABORT_CLEAR 0x0000001eu
+#define DP_ABORT_CLEAR 0x0000001fu
 #define DP_POWER_REQ 0x50000000u
 #define DP_POWER_DEBUG_ACK 0x20000000u
 
@@ -25,6 +25,9 @@
 #define SWD_READ_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
 #define SWD_READ_AP_FAST_CHUNK_MAX SWD_READ_AP_BURST_MAX
 #define SWD_READ_AP_RDBUFF_SETTLE_US 0u
+#define SWD_POWERUP_ATTEMPTS 2u
+#define SWD_POWERUP_POLL_COUNT 64u
+#define SWD_MEMAP_INIT_ATTEMPTS 3u
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
@@ -108,18 +111,28 @@ static bool swd_power_up_debug(uint32_t *ctrl_out)
 {
     uint32_t ctrl = 0;
 
-    if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ)) {
-        return false;
-    }
-    for (uint32_t i = 0; i < 1000; i++) {
-        if (!swd_read_dp_checked(DP_CTRL_STAT, &ctrl)) {
+    for (uint32_t attempt = 0; attempt < SWD_POWERUP_ATTEMPTS; attempt++) {
+        if (!swd_write_dp_checked(DP_ABORT_REG, DP_ABORT_CLEAR)) {
             return false;
         }
-        if ((ctrl & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK) {
-            if (ctrl_out) {
-                *ctrl_out = ctrl;
+        if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ)) {
+            return false;
+        }
+        (void)retry_read_dp(DP_CTRL_STAT, &ctrl);
+        if (!swd_write_dp_checked(DP_CTRL_STAT, DP_POWER_REQ)) {
+            return false;
+        }
+        for (uint32_t i = 0; i < SWD_POWERUP_POLL_COUNT; i++) {
+            if (!swd_read_dp_checked(DP_CTRL_STAT, &ctrl)) {
+                return false;
             }
-            return true;
+            if ((ctrl & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK) {
+                if (ctrl_out) {
+                    *ctrl_out = ctrl;
+                }
+                return true;
+            }
+            sleep_us(5);
         }
     }
     if (ctrl_out) {
@@ -374,7 +387,7 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
     return true;
 }
 
-bool swd_memap_init(swd_memap_state_t *state)
+static bool swd_memap_init_once(swd_memap_state_t *state)
 {
     uint32_t ctrl = 0;
     uint32_t idcode = 0;
@@ -420,6 +433,14 @@ bool swd_memap_init(swd_memap_state_t *state)
     if (!swd_read_ap(AP_IDR, &apidr)) {
         return false;
     }
+    if (apidr == 0u || apidr == 0xffffffffu) {
+        s_errors++;
+        if (state) {
+            state->ap_idr = apidr;
+            state->transfer_errors = s_errors;
+        }
+        return false;
+    }
     if (!swd_write_ap(AP_CSW, MEM_AP_CSW_32BIT_INC)) {
         return false;
     }
@@ -430,6 +451,31 @@ bool swd_memap_init(swd_memap_state_t *state)
         state->transfer_errors = s_errors;
     }
     return true;
+}
+
+bool swd_memap_init(swd_memap_state_t *state)
+{
+    swd_memap_state_t last_state = {0};
+
+    for (uint32_t attempt = 0; attempt < SWD_MEMAP_INIT_ATTEMPTS; attempt++) {
+        swd_memap_state_t attempt_state = {0};
+        if (swd_memap_init_once(&attempt_state)) {
+            if (state) {
+                *state = attempt_state;
+            }
+            return true;
+        }
+        last_state = attempt_state;
+        swd_jtag_to_swd();
+        s_select_cache = 0xffffffffu;
+        (void)swd_write_dp_checked(DP_ABORT_REG, DP_ABORT_CLEAR);
+        sleep_us(100);
+    }
+
+    if (state) {
+        *state = last_state;
+    }
+    return false;
 }
 
 bool swd_memap_recover(void)
