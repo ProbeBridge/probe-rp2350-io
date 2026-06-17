@@ -185,7 +185,10 @@ def main() -> int:
     parser.add_argument("--direct-connect", action="store_true",
                         help="Use --swd-freq for the initial reset-halt/init phase too.")
     parser.add_argument("--tar-addr", type=parse_u32, default=0xE000ED00,
-                        help="For --mode diag, AP TAR address to write. Default: CPUID 0xE000ED00.")
+                        help=("For --mode diag, AP TAR address to write. Default: CPUID 0xE000ED00. "
+                              "Sentinels: 0xffffffff = DP power-up only, "
+                              "0xfffffffe = OpenOCD-style sticky-clear power-up, "
+                              "0xfffffffd = debug-reset pulse diagnostic."))
     parser.add_argument("--flash", action="store_true", help="Build and USB-flash before running. Default: do not flash.")
     parser.add_argument("--debug-marker", action="store_true", help="With --flash, build firmware that drives IO16/CH15 around PIO SWD phases.")
     parser.add_argument("--timeout", type=float, default=20.0)

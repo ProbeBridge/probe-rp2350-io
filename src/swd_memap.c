@@ -16,6 +16,8 @@
 
 #define DP_ABORT_CLEAR 0x0000001fu
 #define DP_POWER_REQ 0x50000000u
+#define DP_POWER_REQ_CLEAR_STICKY 0x50000022u
+#define DP_POWER_REQ_DEBUG_RESET 0x54000000u
 #define DP_POWER_DEBUG_ACK 0x20000000u
 
 #define MEM_AP_CSW_32BIT_INC 0x23000052u
@@ -535,6 +537,7 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
     s_select_cache = 0xffffffffu;
     s_errors = 0;
     s_debug = (swd_memap_debug_t){0};
+    swd_stats_reset();
 
     swd_host_set_clock(swclk_hz);
     swd_jtag_to_swd();
@@ -553,9 +556,34 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
         return;
     }
 
+    step = diag_next_step(diag, "DP_SELECT_0");
+    ack = retry_write_dp(DP_SELECT, 0u);
+    s_select_cache = ack == SWD_ACK_OK ? 0u : 0xffffffffu;
+    diag_capture_swd(step, ack, 0u, ack == SWD_ACK_OK);
+    if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    if (tar_addr == 0xfffffffdu) {
+        step = diag_next_step(diag, "DP_DBGRESET");
+        ack = retry_write_dp(DP_CTRL_STAT, DP_POWER_REQ_DEBUG_RESET);
+        diag_capture_swd(step, ack, DP_POWER_REQ_DEBUG_RESET, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        step = diag_next_step(diag, "DP_CTRL_READ");
+        ack = retry_read_dp(DP_CTRL_STAT, &value);
+        diag_capture_swd(step, ack, value, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+    }
+
     step = diag_next_step(diag, "DP_CTRL_WRITE");
-    ack = retry_write_dp(DP_CTRL_STAT, DP_POWER_REQ);
-    diag_capture_swd(step, ack, DP_POWER_REQ, ack == SWD_ACK_OK);
+    value = tar_addr == 0xfffffffeu ? DP_POWER_REQ_CLEAR_STICKY : DP_POWER_REQ;
+    ack = retry_write_dp(DP_CTRL_STAT, value);
+    diag_capture_swd(step, ack, value, ack == SWD_ACK_OK);
     if (ack != SWD_ACK_OK) {
         return;
     }
@@ -567,12 +595,25 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
     if (ack != SWD_ACK_OK) {
         return;
     }
-
-    step = diag_next_step(diag, "DP_SELECT_0");
-    ack = retry_write_dp(DP_SELECT, 0u);
-    s_select_cache = ack == SWD_ACK_OK ? 0u : 0xffffffffu;
-    diag_capture_swd(step, ack, 0u, ack == SWD_ACK_OK);
-    if (ack != SWD_ACK_OK) {
+    if (tar_addr == 0xfffffffeu) {
+        step = diag_next_step(diag, "DP_CTRL_WRITE2");
+        ack = retry_write_dp(DP_CTRL_STAT, DP_POWER_REQ);
+        diag_capture_swd(step, ack, DP_POWER_REQ, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+    }
+    if (tar_addr == 0xffffffffu || tar_addr == 0xfffffffeu || tar_addr == 0xfffffffdu) {
+        for (uint32_t i = 0; i < 6u; i++) {
+            step = diag_next_step(diag, "DP_CTRL_POLL");
+            ack = retry_read_dp(DP_CTRL_STAT, &value);
+            diag_capture_swd(step, ack, value,
+                             ack == SWD_ACK_OK &&
+                                 (value & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK);
+            if (ack != SWD_ACK_OK) {
+                return;
+            }
+        }
         return;
     }
 
