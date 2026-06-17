@@ -188,7 +188,8 @@ def main() -> int:
                         help=("For --mode diag, AP TAR address to write. Default: CPUID 0xE000ED00. "
                               "Sentinels: 0xffffffff = DP power-up only, "
                               "0xfffffffe = OpenOCD-style sticky-clear power-up, "
-                              "0xfffffffd = debug-reset pulse diagnostic."))
+                              "0xfffffffd = debug-reset pulse diagnostic, "
+                              "0xfffffffc = hbprobe captured DP power-up sequence."))
     parser.add_argument("--flash", action="store_true", help="Build and USB-flash before running. Default: do not flash.")
     parser.add_argument("--debug-marker", action="store_true", help="With --flash, build firmware that drives IO16/CH15 around PIO SWD phases.")
     parser.add_argument("--timeout", type=float, default=20.0)

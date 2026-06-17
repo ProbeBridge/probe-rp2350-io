@@ -15,6 +15,7 @@
 #define AP_IDR 0xfcu
 
 #define DP_ABORT_CLEAR 0x0000001fu
+#define DP_ABORT_CLEAR_STICKY 0x0000001eu
 #define DP_POWER_REQ 0x50000000u
 #define DP_POWER_REQ_CLEAR_STICKY 0x50000022u
 #define DP_POWER_REQ_DEBUG_RESET 0x54000000u
@@ -526,6 +527,7 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
     swd_memap_diag_step_t *step;
     uint8_t ack;
     uint32_t value = 0;
+    uint32_t discard = 0;
 
     if (!diag) {
         return;
@@ -546,6 +548,65 @@ void swd_memap_diag_ap_sequence(uint32_t swclk_hz, uint32_t tar_addr, swd_memap_
     ack = retry_read_dp(DP_ABORT_REG, &value);
     diag_capture_swd(step, ack, value, ack == SWD_ACK_OK);
     if (ack != SWD_ACK_OK) {
+        return;
+    }
+
+    if (tar_addr == 0xfffffffcu) {
+        step = diag_next_step(diag, "DP_ABORT_1E");
+        ack = retry_write_dp(DP_ABORT_REG, DP_ABORT_CLEAR_STICKY);
+        diag_capture_swd(step, ack, DP_ABORT_CLEAR_STICKY, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        step = diag_next_step(diag, "DP_RDBUFF");
+        ack = retry_read_dp(DP_RDBUFF, &discard);
+        diag_capture_swd(step, ack, discard, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        step = diag_next_step(diag, "DP_SELECT_0");
+        ack = retry_write_dp(DP_SELECT, 0u);
+        s_select_cache = ack == SWD_ACK_OK ? 0u : 0xffffffffu;
+        diag_capture_swd(step, ack, 0u, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        step = diag_next_step(diag, "DP_CTRL_WRITE1");
+        ack = retry_write_dp(DP_CTRL_STAT, DP_POWER_REQ_CLEAR_STICKY);
+        diag_capture_swd(step, ack, DP_POWER_REQ_CLEAR_STICKY, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        step = diag_next_step(diag, "DP_CTRL_READ1");
+        ack = retry_read_dp(DP_CTRL_STAT, &value);
+        diag_capture_swd(step, ack, value,
+                         ack == SWD_ACK_OK &&
+                             (value & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        step = diag_next_step(diag, "DP_CTRL_WRITE2");
+        ack = retry_write_dp(DP_CTRL_STAT, DP_POWER_REQ);
+        diag_capture_swd(step, ack, DP_POWER_REQ, ack == SWD_ACK_OK);
+        if (ack != SWD_ACK_OK) {
+            return;
+        }
+
+        for (uint32_t i = 0; i < 6u; i++) {
+            step = diag_next_step(diag, "DP_CTRL_POLL");
+            ack = retry_read_dp(DP_CTRL_STAT, &value);
+            diag_capture_swd(step, ack, value,
+                             ack == SWD_ACK_OK &&
+                                 (value & DP_POWER_DEBUG_ACK) == DP_POWER_DEBUG_ACK);
+            if (ack != SWD_ACK_OK) {
+                return;
+            }
+        }
         return;
     }
 
