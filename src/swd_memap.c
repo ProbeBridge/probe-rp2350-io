@@ -23,7 +23,8 @@
 #define SWD_RETRY_COUNT 128u
 #define SWD_WRITE_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX
 #define SWD_READ_AP_BURST_MAX SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX
-#define SWD_READ_AP_FAST_CHUNK_MAX 1u
+#define SWD_READ_AP_FAST_CHUNK_MAX SWD_READ_AP_BURST_MAX
+#define SWD_READ_AP_RDBUFF_SETTLE_US 0u
 
 static uint32_t s_select_cache = 0xffffffffu;
 static uint32_t s_errors;
@@ -300,7 +301,9 @@ static bool swd_read_ap_block(uint8_t ap_addr, uint32_t mem_addr, uint32_t *valu
             for (uint32_t i = 1; i < burst.transferred; i++) {
                 values[index + i - 1u] = values[index + i];
             }
-            sleep_us(2);
+            if (SWD_READ_AP_RDBUFF_SETTLE_US) {
+                sleep_us(SWD_READ_AP_RDBUFF_SETTLE_US);
+            }
             uint8_t rdbuff_ack = retry_read_dp(DP_RDBUFF,
                 &values[index + burst.transferred - 1u]);
             s_debug.last_flush_ack = rdbuff_ack;

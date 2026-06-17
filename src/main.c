@@ -85,8 +85,9 @@ static void print_bench_result(stm32l452_sram_bench_t r)
     uint32_t bytes = r.words * 4u;
     swd_memap_debug_t mem_debug = swd_memap_debug_get();
 
-    printf("%2lu MHz mode=%s: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
-           (unsigned long)(r.swclk_hz / 1000000u),
+    printf("%lu Hz (%.3f MHz) mode=%s: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
+           (unsigned long)r.swclk_hz,
+           (double)r.swclk_hz / 1000000.0,
            bench_mode_name(r.mode),
            r.ok ? 1u : 0u,
            (unsigned long)r.words,
