@@ -62,6 +62,7 @@ static swd_stats_t s_stats;
 static swd_debug_t s_debug;
 static uint32_t s_gpio_delay_cycles;
 static bool s_reset_ready;
+static bool s_debug_marker_level;
 static uint32_t s_read_burst_raw[SWD_READ_BURST_DMA_MAX * 2u];
 
 static uint32_t parity32(uint32_t value)
@@ -113,17 +114,17 @@ static void wait_irq(uint irq_index)
 
 static inline void swd_debug_marker_init(void)
 {
-#if SWD_DEBUG_MARKER
     gpio_set_function(SWD_DEBUG_MARKER_PIN, GPIO_FUNC_SIO);
     gpio_disable_pulls(SWD_DEBUG_MARKER_PIN);
     sio_hw->gpio_clr = SWD_DEBUG_MARKER_MASK;
     gpio_set_dir(SWD_DEBUG_MARKER_PIN, GPIO_OUT);
-#endif
+    s_debug_marker_level = false;
 }
 
 static inline void swd_debug_marker_set(bool high)
 {
 #if SWD_DEBUG_MARKER
+    s_debug_marker_level = high;
     if (high) {
         sio_hw->gpio_set = SWD_DEBUG_MARKER_MASK;
     } else {
@@ -132,6 +133,21 @@ static inline void swd_debug_marker_set(bool high)
 #else
     (void)high;
 #endif
+}
+
+void swd_debug_marker_reset(void)
+{
+    swd_debug_marker_init();
+}
+
+void swd_debug_marker_toggle(void)
+{
+    s_debug_marker_level = !s_debug_marker_level;
+    if (s_debug_marker_level) {
+        sio_hw->gpio_set = SWD_DEBUG_MARKER_MASK;
+    } else {
+        sio_hw->gpio_clr = SWD_DEBUG_MARKER_MASK;
+    }
 }
 
 static inline void gpio_delay_half_period(void)

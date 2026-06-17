@@ -42,6 +42,8 @@ typedef struct {
 void swd_host_init(uint32_t swclk_hz);
 void swd_host_set_clock(uint32_t swclk_hz);
 const char *swd_host_backend_name(void);
+void swd_debug_marker_reset(void);
+void swd_debug_marker_toggle(void);
 void swd_target_reset_init(void);
 void swd_target_reset_assert(bool asserted);
 void swd_target_reset_release_hiz(void);

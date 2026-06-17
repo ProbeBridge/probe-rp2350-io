@@ -451,6 +451,8 @@ static void run_swd_benchmark(swd_run_request_t request)
            (unsigned long)DEFAULT_SINGLE_WORDS);
 
     swd_host_init(request.connect_hz);
+    swd_debug_marker_reset();
+    swd_debug_marker_toggle();
 
     if (!profile->reset_halt(&target)) {
         swd_debug_t debug = swd_debug_get();
@@ -553,6 +555,7 @@ static void run_swd_benchmark(swd_run_request_t request)
                (unsigned long)target.pwr_d3cr,
                (unsigned long)target.syscfg_pwrcr);
     }
+    swd_debug_marker_toggle();
 
     printf("\nSRAM benchmark base=0x%08lx\n", (unsigned long)sram_base);
     if (request.benchmark_hz) {
