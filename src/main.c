@@ -22,6 +22,8 @@ typedef struct {
 #define HID_CMD_START_TEST 0x20u
 #define HID_CMD_TURNAROUND_TEST 0x21u
 #define HID_CMD_FAKE_ACK_WRITE_TEST 0x22u
+#define HID_CMD_WRITE_BENCH_TEST 0x23u
+#define HID_CMD_READ_BENCH_TEST 0x24u
 #define SWD_CONNECT_HZ (1000u * 1000u)
 #define SWD_TURNAROUND_TEST_HZ (1000u * 1000u)
 #define SWD_TURNAROUND_TEST_REPEAT 16u
@@ -66,13 +68,26 @@ static uint32_t read_le32(const uint8_t *data)
            ((uint32_t)data[3] << 24);
 }
 
+static const char *bench_mode_name(uint32_t mode)
+{
+    switch (mode) {
+    case STM32L452_SRAM_BENCH_WRITE_ONLY:
+        return "write";
+    case STM32L452_SRAM_BENCH_READ_ONLY:
+        return "read";
+    default:
+        return "rw";
+    }
+}
+
 static void print_bench_result(stm32l452_sram_bench_t r)
 {
     uint32_t bytes = r.words * 4u;
     swd_memap_debug_t mem_debug = swd_memap_debug_get();
 
-    printf("%2lu MHz: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
+    printf("%2lu MHz mode=%s: ok=%u words=%lu write=%lu us %.1f KiB/s read=%lu us %.1f KiB/s verify_err=%lu xfer_err=%lu ack_ok=%lu wait=%lu fault=%lu proto=%lu parity=%lu last_ack=0x%02x last_data=0x%08lx p=%lu/%lu rd_phase=%lu rd_i=%lu rd_ch=%lu rd_x=%lu rd_wait=%lu ap_ack=0x%02x\n",
            (unsigned long)(r.swclk_hz / 1000000u),
+           bench_mode_name(r.mode),
            r.ok ? 1u : 0u,
            (unsigned long)r.words,
            (unsigned long)r.write_us,
@@ -138,12 +153,21 @@ static void print_mem_write_read(const char *name, uint32_t addr, uint32_t value
            debug.ack);
 }
 
+static bool is_benchmark_command(uint8_t command)
+{
+    return command == HID_CMD_START_TEST ||
+           command == HID_CMD_WRITE_BENCH_TEST ||
+           command == HID_CMD_READ_BENCH_TEST;
+}
+
 static swd_run_request_t wait_for_start_command(void)
 {
     uint8_t report[64];
 
-    printf("\nREADY: open CDC, then send HID command 0x%02x SWD test, 0x%02x turnaround selftest, or 0x%02x fake ACK write selftest\n",
+    printf("\nREADY: open CDC, then send HID command 0x%02x RW bench, 0x%02x write bench, 0x%02x read bench, 0x%02x turnaround selftest, or 0x%02x fake ACK write selftest\n",
            HID_CMD_START_TEST,
+           HID_CMD_WRITE_BENCH_TEST,
+           HID_CMD_READ_BENCH_TEST,
            HID_CMD_TURNAROUND_TEST,
            HID_CMD_FAKE_ACK_WRITE_TEST);
     fflush(stdout);
@@ -151,13 +175,13 @@ static swd_run_request_t wait_for_start_command(void)
     while (true) {
         uint16_t report_size = usb_hid_boot_take_app_report(report, sizeof(report));
         uint8_t command = report_size ? report[0] : 0;
-        if (command == HID_CMD_START_TEST ||
+        if (is_benchmark_command(command) ||
             command == HID_CMD_TURNAROUND_TEST ||
             command == HID_CMD_FAKE_ACK_WRITE_TEST) {
             uint32_t swd_hz = report_size >= 5 ? read_le32(&report[1]) : 0u;
             uint32_t connect_hz = report_size >= 9 ? read_le32(&report[5]) : 0u;
 
-            if (command == HID_CMD_START_TEST) {
+            if (is_benchmark_command(command)) {
                 if (!connect_hz) {
                     connect_hz = SWD_CONNECT_HZ;
                 }
@@ -191,6 +215,20 @@ static swd_run_request_t wait_for_start_command(void)
         usb_hid_boot_task();
         sleep_ms(10);
     }
+}
+
+static stm32l452_sram_bench_t run_sram_benchmark_command(swd_run_request_t request,
+                                                         uint32_t hz,
+                                                         uint32_t base_addr,
+                                                         uint32_t words)
+{
+    if (request.command == HID_CMD_WRITE_BENCH_TEST) {
+        return stm32l452_sram_write_benchmark(hz, base_addr, words);
+    }
+    if (request.command == HID_CMD_READ_BENCH_TEST) {
+        return stm32l452_sram_read_benchmark(hz, request.connect_hz, base_addr, words);
+    }
+    return stm32l452_sram_benchmark(hz, base_addr, words);
 }
 
 static void run_fake_ack_write_selftest(swd_run_request_t request)
@@ -283,6 +321,13 @@ static void run_swd_benchmark(swd_run_request_t request)
     printf("SWD connect=%lu Hz benchmark=%lu Hz\n",
            (unsigned long)request.connect_hz,
            (unsigned long)request.benchmark_hz);
+    printf("benchmark mode=%s\n",
+           request.command == HID_CMD_WRITE_BENCH_TEST ? "write-only" :
+           request.command == HID_CMD_READ_BENCH_TEST ? "read-only" : "read-write");
+    if (request.command == HID_CMD_READ_BENCH_TEST) {
+        printf("read-only preload uses connect clock %lu Hz\n",
+               (unsigned long)request.connect_hz);
+    }
     printf("DAP TransferBlock max write=%lu words read=%lu words bench=%lu words\n",
            (unsigned long)SWD_DAP_TRANSFER_BLOCK_WRITE_WORD_MAX,
            (unsigned long)SWD_DAP_TRANSFER_BLOCK_READ_WORD_MAX,
@@ -377,7 +422,8 @@ static void run_swd_benchmark(swd_run_request_t request)
     benchmark_marker_pulse();
     printf("\nSRAM benchmark base=0x%08lx\n", (unsigned long)sram_base);
     if (request.benchmark_hz) {
-        stm32l452_sram_bench_t r = stm32l452_sram_benchmark(
+        stm32l452_sram_bench_t r = run_sram_benchmark_command(
+            request,
             request.benchmark_hz,
             sram_base,
             DEFAULT_SINGLE_WORDS);
@@ -385,7 +431,8 @@ static void run_swd_benchmark(swd_run_request_t request)
         usb_hid_boot_task();
     } else {
         for (size_t i = 0; i < sizeof(bench_points) / sizeof(bench_points[0]); i++) {
-            stm32l452_sram_bench_t r = stm32l452_sram_benchmark(
+            stm32l452_sram_bench_t r = run_sram_benchmark_command(
+                request,
                 bench_points[i].hz,
                 sram_base,
                 bench_points[i].words);
@@ -395,7 +442,7 @@ static void run_swd_benchmark(swd_run_request_t request)
     }
 
 done:
-    printf("\nDone. Send HID command 0x%02x to repeat.\n", HID_CMD_START_TEST);
+    printf("\nDone. Send HID command 0x%02x to repeat.\n", request.command);
     fflush(stdout);
 }
 

@@ -17,6 +17,13 @@ PID_RP2350 = 0x4004
 REPORT_SIZE = 64
 MAGIC = b"PICOBOOT"
 CMD_START_TEST = 0x20
+CMD_WRITE_BENCH_TEST = 0x23
+CMD_READ_BENCH_TEST = 0x24
+CMD_BY_MODE = {
+    "rw": CMD_START_TEST,
+    "write": CMD_WRITE_BENCH_TEST,
+    "read": CMD_READ_BENCH_TEST,
+}
 
 
 def parse_frequency(text: str) -> int:
@@ -59,7 +66,7 @@ def wait_serial_port(vid: int, pid: int, timeout_s: float) -> str:
     raise RuntimeError(f"CDC port not found for VID:PID={vid:04x}:{pid:04x}")
 
 
-def send_hid_start(vid: int, pid: int, swd_hz: int, connect_hz: int) -> None:
+def send_hid_start(vid: int, pid: int, command: int, swd_hz: int, connect_hz: int) -> None:
     devices = list(hid.enumerate(vid, pid))
     if not devices:
         raise RuntimeError(f"HID device not found for VID:PID={vid:04x}:{pid:04x}")
@@ -69,7 +76,7 @@ def send_hid_start(vid: int, pid: int, swd_hz: int, connect_hz: int) -> None:
     try:
         report = bytearray([0]) + bytearray(REPORT_SIZE)
         report[1:1 + len(MAGIC)] = MAGIC
-        report[1 + len(MAGIC)] = CMD_START_TEST
+        report[1 + len(MAGIC)] = command & 0xFF
         report[2 + len(MAGIC):6 + len(MAGIC)] = swd_hz.to_bytes(4, "little")
         report[6 + len(MAGIC):10 + len(MAGIC)] = connect_hz.to_bytes(4, "little")
         written = dev.write(report)
@@ -108,16 +115,22 @@ def run_flash(project_dir: pathlib.Path, debug_marker: bool) -> None:
         raise RuntimeError(f"flash failed: rc={proc.returncode}")
 
 
-def read_log(port: str, swd_hz: int, connect_hz: int, timeout_s: float, output: pathlib.Path | None) -> int:
+def read_log(port: str,
+             command: int,
+             mode: str,
+             swd_hz: int,
+             connect_hz: int,
+             timeout_s: float,
+             output: pathlib.Path | None) -> int:
     lines: list[str] = []
     deadline = time.time() + timeout_s
 
     with serial.Serial(port, 115200, timeout=0.05) as ser:
         time.sleep(0.2)
         ser.reset_input_buffer()
-        send_hid_start(VID, PID_RP2350, swd_hz, connect_hz)
+        send_hid_start(VID, PID_RP2350, command, swd_hz, connect_hz)
         print(
-            f"sent HID start command 0x{CMD_START_TEST:02x} "
+            f"sent HID {mode} command 0x{command:02x} "
             f"swd_hz={swd_hz} connect_hz={connect_hz} after opening {port}"
         )
 
@@ -144,6 +157,8 @@ def main() -> int:
     parser.add_argument("--swd-freq", type=parse_frequency, default=parse_frequency("17MHz"))
     parser.add_argument("--connect-freq", type=parse_frequency, default=parse_frequency("1MHz"),
                         help="SWD frequency used for reset-halt and target init before the benchmark.")
+    parser.add_argument("--mode", choices=sorted(CMD_BY_MODE), default="rw",
+                        help="Benchmark mode: rw keeps the legacy write+read+verify flow; write and read run isolated bursts.")
     parser.add_argument("--direct-connect", action="store_true",
                         help="Use --swd-freq for the initial reset-halt/init phase too.")
     parser.add_argument("--flash", action="store_true", help="Build and USB-flash before running. Default: do not flash.")
@@ -160,7 +175,8 @@ def main() -> int:
     port = wait_serial_port(VID, PID_RP2350, args.port_timeout)
     output = project_dir / args.output if args.output else None
     connect_hz = args.swd_freq if args.direct_connect else args.connect_freq
-    return read_log(port, args.swd_freq, connect_hz, args.timeout, output)
+    command = CMD_BY_MODE[args.mode]
+    return read_log(port, command, args.mode, args.swd_freq, connect_hz, args.timeout, output)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,13 @@ PID_RP2350 = 0x4004
 REPORT_SIZE = 64
 MAGIC = b"PICOBOOT"
 CMD_START_TEST = 0x20
+CMD_WRITE_BENCH_TEST = 0x23
+CMD_READ_BENCH_TEST = 0x24
+CMD_BY_MODE = {
+    "rw": CMD_START_TEST,
+    "write": CMD_WRITE_BENCH_TEST,
+    "read": CMD_READ_BENCH_TEST,
+}
 
 
 def find_serial_port(vid: int, pid: int) -> str | None:
@@ -82,15 +89,15 @@ def run_flash(project_dir: pathlib.Path) -> None:
         raise RuntimeError(f"flash failed: rc={proc.returncode}")
 
 
-def read_log(port: str, timeout_s: float, output: pathlib.Path | None) -> int:
+def read_log(port: str, command: int, mode: str, timeout_s: float, output: pathlib.Path | None) -> int:
     lines: list[str] = []
     deadline = time.time() + timeout_s
 
     with serial.Serial(port, 115200, timeout=0.05) as ser:
         time.sleep(0.2)
         ser.reset_input_buffer()
-        send_hid_command(VID, PID_RP2350, CMD_START_TEST)
-        print(f"sent HID start command 0x{CMD_START_TEST:02x} after opening {port}")
+        send_hid_command(VID, PID_RP2350, command)
+        print(f"sent HID {mode} command 0x{command:02x} after opening {port}")
 
         while time.time() < deadline:
             data = ser.read(4096)
@@ -112,6 +119,8 @@ def read_log(port: str, timeout_s: float, output: pathlib.Path | None) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Open RP2350 CDC first, then start SWD benchmark via HID.")
     parser.add_argument("--project-dir", default=str(pathlib.Path(__file__).resolve().parents[1]))
+    parser.add_argument("--mode", choices=sorted(CMD_BY_MODE), default="rw",
+                        help="Benchmark mode for the built-in frequency sweep.")
     parser.add_argument("--flash", action="store_true", help="Build and USB-flash before running.")
     parser.add_argument("--timeout", type=float, default=20.0)
     parser.add_argument("--port-timeout", type=float, default=10.0)
@@ -124,7 +133,7 @@ def main() -> int:
 
     port = wait_serial_port(VID, PID_RP2350, args.port_timeout)
     output = project_dir / args.output if args.output else None
-    return read_log(port, args.timeout, output)
+    return read_log(port, CMD_BY_MODE[args.mode], args.mode, args.timeout, output)
 
 
 if __name__ == "__main__":

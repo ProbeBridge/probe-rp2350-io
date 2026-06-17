@@ -326,27 +326,36 @@ bool stm32l452_init_hsi_pll_80mhz(stm32l452_init_t *result)
     return ok;
 }
 
+static void init_benchmark_buffers(uint32_t *tx, uint32_t *rx, uint32_t words)
+{
+    for (uint32_t i = 0; i < words; i++) {
+        tx[i] = pattern_for(i);
+        rx[i] = 0;
+    }
+}
+
+static uint32_t clamp_benchmark_words(uint32_t words)
+{
+    enum { MAX_WORDS = 256 };
+
+    return words > MAX_WORDS ? MAX_WORDS : words;
+}
+
 stm32l452_sram_bench_t stm32l452_sram_benchmark(uint32_t swclk_hz, uint32_t base_addr, uint32_t words)
 {
     enum { MAX_WORDS = 256 };
     static uint32_t tx[MAX_WORDS];
     static uint32_t rx[MAX_WORDS];
+    words = clamp_benchmark_words(words);
     stm32l452_sram_bench_t result = {
         .swclk_hz = swclk_hz,
+        .mode = STM32L452_SRAM_BENCH_RW,
         .words = words,
     };
     absolute_time_t t0;
     absolute_time_t t1;
 
-    if (words > MAX_WORDS) {
-        words = MAX_WORDS;
-        result.words = words;
-    }
-
-    for (uint32_t i = 0; i < words; i++) {
-        tx[i] = pattern_for(i);
-        rx[i] = 0;
-    }
+    init_benchmark_buffers(tx, rx, words);
 
     swd_host_set_clock(swclk_hz);
     sleep_ms(2);
@@ -361,6 +370,96 @@ stm32l452_sram_bench_t stm32l452_sram_benchmark(uint32_t swclk_hz, uint32_t base
         fill_swd_bench_debug(&result);
         return result;
     }
+
+    t0 = get_absolute_time();
+    result.ok = swd_mem_read_block32(base_addr, rx, words);
+    t1 = get_absolute_time();
+    result.read_us = (uint32_t)absolute_time_diff_us(t0, t1);
+    if (!result.ok) {
+        result.transfer_errors++;
+        fill_swd_bench_debug(&result);
+        return result;
+    }
+
+    for (uint32_t i = 0; i < words; i++) {
+        if (rx[i] != tx[i]) {
+            result.verify_errors++;
+        }
+    }
+    result.ok = result.verify_errors == 0;
+    fill_swd_bench_debug(&result);
+    return result;
+}
+
+stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz, uint32_t base_addr, uint32_t words)
+{
+    enum { MAX_WORDS = 256 };
+    static uint32_t tx[MAX_WORDS];
+    static uint32_t rx[MAX_WORDS];
+    words = clamp_benchmark_words(words);
+    stm32l452_sram_bench_t result = {
+        .swclk_hz = swclk_hz,
+        .mode = STM32L452_SRAM_BENCH_WRITE_ONLY,
+        .words = words,
+    };
+    absolute_time_t t0;
+    absolute_time_t t1;
+
+    init_benchmark_buffers(tx, rx, words);
+
+    swd_host_set_clock(swclk_hz);
+    sleep_ms(2);
+    swd_stats_reset();
+
+    t0 = get_absolute_time();
+    result.ok = swd_mem_write_block32(base_addr, tx, words);
+    t1 = get_absolute_time();
+    result.write_us = (uint32_t)absolute_time_diff_us(t0, t1);
+    if (!result.ok) {
+        result.transfer_errors++;
+    }
+
+    fill_swd_bench_debug(&result);
+    return result;
+}
+
+stm32l452_sram_bench_t stm32l452_sram_read_benchmark(uint32_t swclk_hz,
+                                                     uint32_t preload_hz,
+                                                     uint32_t base_addr,
+                                                     uint32_t words)
+{
+    enum { MAX_WORDS = 256 };
+    static uint32_t tx[MAX_WORDS];
+    static uint32_t rx[MAX_WORDS];
+    words = clamp_benchmark_words(words);
+    stm32l452_sram_bench_t result = {
+        .swclk_hz = swclk_hz,
+        .mode = STM32L452_SRAM_BENCH_READ_ONLY,
+        .words = words,
+    };
+    absolute_time_t t0;
+    absolute_time_t t1;
+
+    init_benchmark_buffers(tx, rx, words);
+
+    if (preload_hz) {
+        swd_host_set_clock(preload_hz);
+        sleep_ms(2);
+    }
+
+    t0 = get_absolute_time();
+    result.ok = swd_mem_write_block32(base_addr, tx, words);
+    t1 = get_absolute_time();
+    result.write_us = (uint32_t)absolute_time_diff_us(t0, t1);
+    if (!result.ok) {
+        result.transfer_errors++;
+        fill_swd_bench_debug(&result);
+        return result;
+    }
+
+    swd_host_set_clock(swclk_hz);
+    sleep_ms(2);
+    swd_stats_reset();
 
     t0 = get_absolute_time();
     result.ok = swd_mem_read_block32(base_addr, rx, words);
