@@ -171,16 +171,16 @@ txloop:
     set pindirs, 0  side 1
     nop             side 0
     nop             side 1 [1]
-    nop             side 0 [1]
+    nop             side 0 [2]
     jmp pin ack0_ok side 0
     set x, 1        side 1
     jmp error_sample side 1
 ack0_ok:
     nop             side 1 [1]
-    nop             side 0 [1]
+    nop             side 0 [2]
     jmp pin error_push side 0
     nop             side 1 [1]
-    nop             side 0 [1]
+    nop             side 0 [2]
     jmp pin error_push side 0
     set x, 31       side 1
 datloop:

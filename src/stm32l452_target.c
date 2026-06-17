@@ -1,5 +1,6 @@
 #include "stm32l452_target.h"
 
+#include "hardware/gpio.h"
 #include "pico/stdlib.h"
 #include "swd_host.h"
 #include "swd_memap.h"
@@ -65,6 +66,18 @@
 static uint32_t pattern_for(uint32_t index)
 {
     return 0xa5a50000u ^ (index * 0x9e3779b9u) ^ (index << 16);
+}
+
+static void high_speed_marker_pulse(void)
+{
+    gpio_set_function(SWD_DEBUG_MARKER_PIN, GPIO_FUNC_SIO);
+    gpio_disable_pulls(SWD_DEBUG_MARKER_PIN);
+    gpio_set_dir(SWD_DEBUG_MARKER_PIN, GPIO_OUT);
+    gpio_put(SWD_DEBUG_MARKER_PIN, 0);
+    sleep_us(1);
+    gpio_put(SWD_DEBUG_MARKER_PIN, 1);
+    sleep_us(3);
+    gpio_put(SWD_DEBUG_MARKER_PIN, 0);
 }
 
 static void fill_swd_bench_debug(stm32l452_sram_bench_t *result)
@@ -357,6 +370,7 @@ stm32l452_sram_bench_t stm32l452_sram_benchmark(uint32_t swclk_hz, uint32_t base
 
     init_benchmark_buffers(tx, rx, words);
 
+    high_speed_marker_pulse();
     swd_host_set_clock(swclk_hz);
     sleep_ms(2);
     swd_stats_reset();
@@ -421,6 +435,7 @@ stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz,
         return result;
     }
 
+    high_speed_marker_pulse();
     swd_host_set_clock(swclk_hz);
     sleep_ms(2);
     swd_stats_reset();
@@ -493,6 +508,7 @@ stm32l452_sram_bench_t stm32l452_sram_read_benchmark(uint32_t swclk_hz,
         return result;
     }
 
+    high_speed_marker_pulse();
     swd_host_set_clock(swclk_hz);
     sleep_ms(2);
     swd_stats_reset();

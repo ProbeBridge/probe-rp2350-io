@@ -292,18 +292,6 @@ static void run_turnaround_selftest(swd_run_request_t request)
     fflush(stdout);
 }
 
-static void benchmark_marker_pulse(void)
-{
-    gpio_set_function(SWD_DEBUG_MARKER_PIN, GPIO_FUNC_SIO);
-    gpio_disable_pulls(SWD_DEBUG_MARKER_PIN);
-    gpio_set_dir(SWD_DEBUG_MARKER_PIN, GPIO_OUT);
-    gpio_put(SWD_DEBUG_MARKER_PIN, 0);
-    sleep_us(2);
-    gpio_put(SWD_DEBUG_MARKER_PIN, 1);
-    sleep_us(5);
-    gpio_put(SWD_DEBUG_MARKER_PIN, 0);
-}
-
 static void run_swd_benchmark(swd_run_request_t request)
 {
     swd_memap_state_t memap = {0};
@@ -422,7 +410,6 @@ static void run_swd_benchmark(swd_run_request_t request)
            (unsigned long)target.rcc_cfgr,
            (unsigned long)target.flash_acr);
 
-    benchmark_marker_pulse();
     printf("\nSRAM benchmark base=0x%08lx\n", (unsigned long)sram_base);
     if (request.benchmark_hz) {
         stm32l452_sram_bench_t r = run_sram_benchmark_command(
