@@ -328,7 +328,7 @@ static void run_swd_benchmark(swd_run_request_t request)
         printf("read-only preload uses connect clock %lu Hz\n",
                (unsigned long)request.connect_hz);
     } else if (request.command == HID_CMD_WRITE_BENCH_TEST) {
-        printf("write-only AP flush uses connect clock %lu Hz after timed burst\n",
+        printf("write-only CSW/TAR setup and AP flush use connect clock %lu Hz outside timed burst\n",
                (unsigned long)request.connect_hz);
     }
     printf("DAP TransferBlock max write=%lu words read=%lu words bench=%lu words\n",

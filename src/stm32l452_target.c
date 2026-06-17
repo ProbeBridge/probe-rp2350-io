@@ -410,12 +410,23 @@ stm32l452_sram_bench_t stm32l452_sram_write_benchmark(uint32_t swclk_hz,
 
     init_benchmark_buffers(tx, rx, words);
 
+    if (flush_hz) {
+        swd_host_set_clock(flush_hz);
+        sleep_us(10);
+    }
+    result.ok = swd_mem_write_block32_setup(base_addr);
+    if (!result.ok) {
+        result.transfer_errors++;
+        fill_swd_bench_debug(&result);
+        return result;
+    }
+
     swd_host_set_clock(swclk_hz);
     sleep_ms(2);
     swd_stats_reset();
 
     t0 = get_absolute_time();
-    result.ok = swd_mem_write_block32_no_flush(base_addr, tx, words);
+    result.ok = swd_mem_write_block32_data_no_flush(base_addr, tx, words);
     t1 = get_absolute_time();
     result.write_us = (uint32_t)absolute_time_diff_us(t0, t1);
     if (!result.ok) {

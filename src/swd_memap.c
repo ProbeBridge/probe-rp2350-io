@@ -475,12 +475,22 @@ bool swd_mem_write_block32(uint32_t addr, const uint32_t *values, uint32_t word_
 
 bool swd_mem_write_block32_no_flush(uint32_t addr, const uint32_t *values, uint32_t word_count)
 {
+    if (!swd_mem_write_block32_setup(addr)) {
+        return false;
+    }
+    return swd_mem_write_block32_data_no_flush(addr, values, word_count);
+}
+
+bool swd_mem_write_block32_setup(uint32_t addr)
+{
     if (!swd_write_ap(AP_CSW, MEM_AP_CSW_32BIT_INC)) {
         return false;
     }
-    if (!swd_write_ap(AP_TAR, addr)) {
-        return false;
-    }
+    return swd_write_ap(AP_TAR, addr);
+}
+
+bool swd_mem_write_block32_data_no_flush(uint32_t addr, const uint32_t *values, uint32_t word_count)
+{
     if (!swd_write_ap_block(AP_DRW, addr, values, word_count)) {
         return false;
     }
